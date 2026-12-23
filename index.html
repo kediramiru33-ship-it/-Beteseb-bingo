@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="am">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Beteseb Bingo</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(160deg, #0f172a 0%, #1e1b4b 55%, #0f172a 100%);
+      color: #f8fafc;
+      min-height: 100vh;
+      padding: 12px 12px 84px 12px;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 14px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+    }
+    .brand { font-weight: 800; font-size: 17px; color: #facc15; letter-spacing: 0.3px; }
+    .wallet-badge {
+      background: rgba(34,197,94,0.18);
+      border: 1px solid rgba(34,197,94,0.4);
+      color: #86efac;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .stat-box {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px;
+      padding: 8px;
+      text-align: center;
+    }
+    .stat-label { font-size: 11px; color: #94a3b8; }
+    .stat-val { font-size: 15px; font-weight: 800; margin-top: 2px; color: #fff; }
+    .stat-val.gold { color: #facc15; }
+    .panel {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 16px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .section-title { font-size: 14px; font-weight: 700; margin-bottom: 10px; color: #e2e8f0; }
+    .card-grid-pick {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 7px;
+      margin-bottom: 10px;
+    }
+    .pick-btn {
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: #fff;
+      font-weight: 700;
+      padding: 10px 0;
+      border-radius: 10px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .pick-btn.taken { background: rgba(239,68,68,0.22); color: #fca5a5; border-color: rgba(239,68,68,0.4); }
+    .pick-btn.mine { background: #22c55e; color: #052e16; border-color: #4ade80; }
+    .pager { display: flex; gap: 8px; margin-bottom: 10px; }
+    .pager button {
+      flex: 1;
+      padding: 8px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(255,255,255,0.08);
+      color: #fff;
+      font-weight: 600;
+    }
+    .called-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #111827;
+      border-radius: 14px;
+      padding: 10px 14px;
+      margin-bottom: 10px;
+      font-weight: 800;
+    }
+    .called-ball {
+      background: #fff;
+      color: #1e1b4b;
+      min-width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      font-weight: 900;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+    }
+    .bingo-header, .bingo-board {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+    }
+    .bingo-header div {
+      text-align: center;
+      font-weight: 900;
+      font-size: 16px;
+      padding: 6px 0;
+      border-radius: 8px;
+      background: rgba(250,204,21,0.18);
+      color: #facc15;
+    }
+    .cell {
+      aspect-ratio: 1 / 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.09);
+      border: 1px solid rgba(255,255,255,0.12);
+      font-size: 16px;
+      font-weight: 800;
+    }
+    .cell.marked {
+      background: linear-gradient(135deg, #22c55e, #16a34a);
+      color: #fff;
+      border-color: #86efac;
+      box-shadow: 0 0 10px rgba(34,197,94,0.4);
+    }
+    .cell.free {
+      background: linear-gradient(135deg, #6366f1, #4f46e5);
+      color: #fff;
+      font-size: 11px;
+    }
+    .recent-nums {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 10px;
+    }
+    .mini-ball {
+      background: rgba(255,255,255,0.12);
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .btn-primary {
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      background: linear-gradient(135deg, #facc15, #f59e0b);
+      color: #111827;
+      margin-top: 8px;
+    }
+    .btn-bingo {
+      width: 100%;
+      padding: 15px;
+      border: none;
+      border-radius: 14px;
+      font-size: 18px;
+      font-weight: 900;
+      cursor: pointer;
+      background: linear-gradient(135deg, #22c55e, #15803d);
+      color: #fff;
+      margin-top: 12px;
+      box-shadow: 0 6px 18px rgba(34,197,94,0.35);
+    }
+    .toast {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1e293b;
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.2);
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      display: none;
+      z-index: 999;
+      white-space: nowrap;
+    }
+    .winner-box {
+      background: linear-gradient(135deg, #166534, #14532d);
+      border: 1px solid #4ade80;
+      border-radius: 14px;
+      padding: 12px;
+      text-align: center;
+      margin-bottom: 12px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">🎯 BETESEB BINGO</div>
+    <div class="wallet-badge" id="balance">0.00 ብር</div>
+  </div>
+
+  <div class="stats">
+    <div class="stat-box">
+      <div class="stat-label">ተጫዋቾች</div>
+      <div class="stat-val" id="playersCount">0</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">ሽልማት</div>
+      <div class="stat-val gold" id="prizePool">0.00 ብር</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">የወጡ</div>
+      <div class="stat-val" id="calledCount">0/75</div>
+    </div>
+  </div>
+
+  <div class="winner-box" id="winnerBox"></div>
+
+  <!-- 1. የካርቴላ መምረጫ -->
+  <div class="panel" id="pickPanel">
+    <div class="section-title">🎟 ካርቴላ ይምረጡ (ዋጋ፦ <span id="entryFee">10</span> ብር)</div>
+    <div class="card-grid-pick" id="pickGrid"></div>
+    <div class="pager">
+      <button onclick="changePage(-1)">⬅️ ቀዳሚ</button>
+      <button onclick="changePage(1)">ቀጣይ ➡️</button>
+    </div>
+    <button class="btn-primary" id="startBtn" onclick="startGame()">🚀 ጨዋታውን አስጀምር</button>
+  </div>
+
+  <!-- 2. የእኔ ካርቴላ እና ጨዋታ -->
+  <div class="panel" id="gamePanel" style="display:none;">
+    <div class="called-banner">
+      <div>
+        <div style="font-size:12px; opacity:0.85;">የመጨረሻው ቁጥር</div>
+        <div id="statusText" style="font-size:15px;">በመጠበቅ ላይ...</div>
+      </div>
+      <div class="called-ball" id="lastBall">--</div>
+    </div>
+
+    <div class="section-title">🎫 ካርቴላ #<span id="myCardNum">-</span></div>
+    <div class="bingo-header">
+      <div>B</div><div>I</div><div>N</div><div>G</div><div>O</div>
+    </div>
+    <div class="bingo-board" id="bingoBoard" style="margin-top:6px;"></div>
+
+    <button class="btn-bingo" onclick="claimBingo()">🏆 BINGO! (አሸንፌያለሁ)</button>
+    <div class="recent-nums" id="recentNums"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.ready();
+    tg.expand();
+
+    const user = (tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user : { id: 7211055290, first_name: "Player" };
+    let page = 0;
+    let state = null;
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.innerText = msg;
+      t.style.display = "block";
+      setTimeout(() => { t.style.display = "none"; }, 2600);
+    }
+
+    async function fetchState() {
+      const res = await fetch(`/api/state?user_id=${user.id}&name=${encodeURIComponent(user.first_name || "Player")}`);
+      state = await res.json();
+      render();
+    }
+
+    function changePage(dir) {
+      page = Math.max(0, Math.min(3, page + dir));
+      renderPickGrid();
+    }
+
+    function renderPickGrid() {
+      const grid = document.getElementById("pickGrid");
+      grid.innerHTML = "";
+      const start = page * 25 + 1;
+      for (let n = start; n < start + 25; n++) {
+        const btn = document.createElement("button");
+        btn.className = "pick-btn";
+        btn.innerText = n;
+        if (state.my_card_num === n) {
+          btn.classList.add("mine");
+        } else if (state.taken_cards.includes(n)) {
+          btn.classList.add("taken");
+          btn.innerText = "❌";
+        }
+        btn.onclick = () => pickCard(n);
+        grid.appendChild(btn);
+      }
+    }
+
+    function renderBoard() {
+      const board = document.getElementById("bingoBoard");
+      board.innerHTML = "";
+      if (!state.my_card) return;
+      const cols = ["B", "I", "N", "G", "O"];
+      for (let r = 0; r < 5; r++) {
+        for (const c of cols) {
+          const val = state.my_card[c][r];
+          const div = document.createElement("div");
+          div.className = "cell";
+          if (val === "FREE") {
+            div.classList.add("free", "marked");
+            div.innerText = "FREE";
+          } else {
+            div.innerText = val;
+            if (state.called.includes(val)) div.classList.add("marked");
+          }
+          board.appendChild(div);
+        }
+      }
+    }
+
+    function render() {
+      document.getElementById("balance").innerText = `${state.balance.toFixed(2)} ብር`;
+      document.getElementById("playersCount").innerText = state.players_count;
+      document.getElementById("prizePool").innerText = `${state.prize.toFixed(2)} ብር`;
+      document.getElementById("calledCount").innerText = `${state.called.length}/75`;
+      document.getElementById("entryFee").innerText = state.entry_fee;
+
+      const wb = document.getElementById("winnerBox");
+      if (state.last_winner) {
+        wb.style.display = "block";
+        wb.innerHTML = `🎉 <b>${state.last_winner.name}</b> በካርቴላ <b>#${state.last_winner.card_num}</b> <b>${state.last_winner.prize.toFixed(2)} ብር</b> አሸንፏል!`;
+      } else {
+        wb.style.display = "none";
+      }
+
+      if (state.status === "playing" && state.my_card) {
+        document.getElementById("pickPanel").style.display = "none";
+        document.getElementById("gamePanel").style.display = "block";
+        document.getElementById("myCardNum").innerText = state.my_card_num;
+        document.getElementById("statusText").innerText = "ጨዋታው እየተካሄደ ነው";
+        document.getElementById("lastBall").innerText = state.last_drawn_label || "--";
+        renderBoard();
+
+        const recent = document.getElementById("recentNums");
+        recent.innerHTML = state.called.slice(-10).reverse().map(x => `<span class="mini-ball">${x}</span>`).join("");
+      } else {
+        document.getElementById("pickPanel").style.display = "block";
+        document.getElementById("gamePanel").style.display = state.my_card ? "block" : "none";
+        if (state.my_card) {
+          document.getElementById("myCardNum").innerText = state.my_card_num;
+          document.getElementById("statusText").innerText = "ጨዋታ እስኪጀመር ይጠብቁ...";
+          document.getElementById("lastBall").innerText = "--";
+          renderBoard();
+        }
+        renderPickGrid();
+      }
+    }
+
+    async function pickCard(cardNum) {
+      const res = await fetch("/api/pick", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: user.id, name: user.first_name || "Player", card_num: cardNum })
+      });
+      const data = await res.json();
+      showToast(data.message);
+      fetchState();
+    }
+
+    async function startGame() {
+      const res = await fetch("/api/start", { method: "POST" });
+      const data = await res.json();
+      showToast(data.message);
+      fetchState();
+    }
+
+    async function claimBingo() {
+      const res = await fetch("/api/claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: user.id })
+      });
+      const data = await res.json();
+      showToast(data.message);
+      fetchState();
+    }
+
+    fetchState();
+    setInterval(fetchState, 2000);
+  </script>
+</body>
+</html>

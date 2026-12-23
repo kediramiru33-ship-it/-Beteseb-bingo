@@ -1,16 +1,22 @@
-import telebot
-from telebot import types
+import os
 import random
+import sqlite3
 import threading
 import time
-import sqlite3
+import telebot
+from flask import Flask, jsonify, render_template, request
+from telebot import types
 
-TOKEN = "9200499395:AAEKbKDT2yrKMddgYLVbauGZy9bmwfGMWkE"
-ADMIN_ID = 7211055290
+TOKEN = os.environ.get("BOT_TOKEN", "9200499395:AAEKbKDT2yrKMddgYLVbauGZy9bmwfGMWkE")
+ADMIN_ID = int(os.environ.get("ADMIN_ID", "7211055290"))
+PAYMENT_PHONE = os.environ.get("PAYMENT_PHONE", "0916508131")
+WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://beteseb-bingo.onrender.com")
+PROMO_IMAGE = os.environ.get("PROMO_IMAGE", "")  # የማስታወቂያ ፎቶ ሊንክ (አማራጭ)
 ENTRY_FEE = 10        # የአንድ ካርቴላ መመዝገቢያ ዋጋ (በብር)
 HOUSE_CUT = 0.20      # 20% የቤት (Admin) ኮሚሽን
 
 bot = telebot.TeleBot(TOKEN)
+app = Flask(__name__)
 
 # ================= 1. ዳታቤዝ (SQLite Wallet System) =================
 def init_db():
@@ -30,7 +36,6 @@ def get_balance(user_id, name=""):
     c.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
     row = c.fetchone()
     if row is None:
-        # ለአዲስ ተጫዋች የሙከራ 20 ብር ቦነስ መስጠት (ከፈለጉ 0.0 ያድርጉት)
         c.execute("INSERT INTO users (user_id, name, balance) VALUES (?, ?, ?)", (user_id, name, 20.0))
         conn.commit()
         bal = 20.0
@@ -63,244 +68,20 @@ def create_100_cards():
 ALL_CARDS = create_100_cards()
 
 # ================= 3. የጨዋታ ክፍል (Room State) =================
+room_lock = threading.Lock()
 room = {
     "status": "waiting",
-    "players": {},        # {user_id: {"name": str, "card_num": int, "msg_id": int}}
+    "players": {},        # {user_id: {"name": str, "card_num": int}}
     "taken_cards": {},    # {card_num: user_id}
-    "pot": 0.0,           # የተሰበሰበ ጠቅላላ ብር
+    "pot": 0.0,
     "called": [],
-    "pool": []
+    "pool": [],
+    "last_winner": None
 }
 
-def format_card(card_num, called_numbers):
-    card = ALL_CARDS[card_num]
-    text = f"🎫 **ካርቴላ #{card_num}**\n` B  |  I  |  N  |  G  |  O `\n`--------------------------`\n"
-    for row in range(5):
-        row_str = []
-        for col in ['B', 'I', 'N', 'G', 'O']:
-            val = card[col][row]
-            row_str.append(" ✅ " if (val == "FREE" or val in called_numbers) else f"{val:^4}")
-        text += "`" + "|".join(row_str) + "`\n"
-    return text
-
-def get_card_selection_keyboard(page=0):
-    markup = types.InlineKeyboardMarkup(row_width=5)
-    start_num = page * 25 + 1
-    buttons = [
-        types.InlineKeyboardButton(f"❌{n}" if n in room["taken_cards"] else f"{n}", callback_data="taken" if n in room["taken_cards"] else f"pick_{n}")
-        for n in range(start_num, start_num + 25)
-    ]
-    markup.add(*buttons)
-
-    nav = []
-    if page > 0: nav.append(types.InlineKeyboardButton("⬅️ ቀዳሚ", callback_data=f"page_{page-1}"))
-    if page < 3: nav.append(types.InlineKeyboardButton("ቀጣይ ➡️", callback_data=f"page_{page+1}"))
-    markup.add(*nav)
-    markup.add(types.InlineKeyboardButton("🚀 ጨዋታውን አስጀምር", callback_data="start_round"))
-    return markup
-
-# ================= 4. ትዕዛዞች (Commands) =================
-@bot.message_handler(commands=['start'])
-def start(message):
-    user_id = message.from_user.id
-    name = message.from_user.first_name
-    bal = get_balance(user_id, name)
-
-    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-    markup.add("🎮 ካርቴላ ምረጥ", "💰 ባላንስ (Wallet)", "💳 ብር አስገባ (Deposit)", "💸 ወጪ አድርግ (Withdraw)")
-
-    bot.send_message(
-        message.chat.id,
-        f"ሰላም **{name}**! ወደ ቢንጎ ቦት እንኳን በደህና መጡ።\n\n"
-        f"💵 የእርስዎ ቀሪ ሂሳብ፦ **{bal:.2f} ብር**\n"
-        f"🎟 የአንድ ካርቴላ ዋጋ፦ **{ENTRY_FEE} ብር**\n\n"
-        f"ለመጀመር ከታች ያሉትን ቁልፎች ይጠቀሙ፦",
-        reply_markup=markup,
-        parse_mode="Markdown"
-    )
-
-# የአድሚን ብር መጨመሪያ ትዕዛዝ: /add 12345678 100
-@bot.message_handler(commands=['add'])
-def admin_add_balance(message):
-    if message.from_user.id != ADMIN_ID:
-        return
-    try:
-        parts = message.text.split()
-        target_id = int(parts[1])
-        amount = float(parts[2])
-        update_balance(target_id, amount)
-        bot.reply_to(message, f"✅ ለተጠቃሚ `{target_id}` **{amount} ብር** በተሳካ ሁኔታ ተጨምሯል።", parse_mode="Markdown")
-        bot.send_message(target_id, f"💰 አድሚኑ **{amount} ብር** ወደ አካውንትዎ ገቢ አድርጓል!")
-    except:
-        bot.reply_to(message, "❌ አጠቃቀም፦ `/add USER_ID AMOUNT` (ለምሳሌ፦ `/add 987654321 50`)", parse_mode="Markdown")
-
-# የሜኑ ቁልፎች ምላሽ
-@bot.message_handler(func=lambda m: True)
-def menu_handler(message):
-    user_id = message.from_user.id
-    name = message.from_user.first_name
-    bal = get_balance(user_id, name)
-
-    if message.text == "💰 ባላንስ (Wallet)":
-        bot.send_message(message.chat.id, f"🆔 የእርስዎ ID፦ `{user_id}`\n💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር**", parse_mode="Markdown")
-
-    elif message.text == "💳 ብር አስገባ (Deposit)":
-        bot.send_message(
-            message.chat.id,
-            f"💳 **ብር ለማስገባት፦**\n\n"
-            f"1. በቴሌብር (Telebirr) ወይም CBE ወደ `09XXXXXXXX` ይላኩ።\n"
-            f"2. የከፈሉበትን ደረሰኝ (Screenshot) እና የእርስዎን ID (`{user_id}`) ለአድሚን ይላኩ።\n"
-            f"3. ወዲያውኑ ባላንስዎ ይሞላል።",
-            parse_mode="Markdown"
-        )
-
-    elif message.text == "💸 ወጪ አድርግ (Withdraw)":
-        bot.send_message(
-            message.chat.id,
-            f"💸 **ብር ወጪ ለማድረግ፦**\n\n"
-            f"ቀሪ ሂሳብዎ **{bal:.2f} ብር** ነው። ወጪ ለማድረግ የሚፈልጉትን መጠን እና የቴሌብር/ባንክ ቁጥርዎን ለአድሚን ይላኩ።",
-            parse_mode="Markdown"
-        )
-
-    elif message.text == "🎮 ካርቴላ ምረጥ":
-        if room["status"] == "playing":
-            bot.send_message(message.chat.id, "⏳ ጨዋታ ተጀምሯል! ይህ ዙር እስኪያልቅ ይጠብቁ።")
-            return
-        bot.send_message(
-            message.chat.id,
-            f"🎟 የካርቴላ ዋጋ፦ **{ENTRY_FEE} ብር** | 💵 ባላንስዎ፦ **{bal:.2f} ብር**\n\nካርቴላ ይምረጡ፦",
-            reply_markup=get_card_selection_keyboard(0),
-            parse_mode="Markdown"
-        )
-
-# ================= 5. የካርቴላ እና ጨዋታ ቁልፎች (Callbacks) =================
-@bot.callback_query_handler(func=lambda call: True)
-def callback_handler(call):
-    user_id = call.from_user.id
-    name = call.from_user.first_name
-
-    if call.data.startswith("page_"):
-        page = int(call.data.split("_")[1])
-        bot.edit_message_reply_markup(call.message.chat.id, call.message.message_id, reply_markup=get_card_selection_keyboard(page))
-
-    elif call.data == "taken":
-        bot.answer_callback_query(call.id, "⚠️ ይህ ካርቴላ ተይዟል!", show_alert=True)
-
-    elif call.data.startswith("pick_"):
-        if room["status"] == "playing":
-            bot.answer_callback_query(call.id, "ጨዋታው ተጀምሯል!", show_alert=True)
-            return
-
-        card_num = int(call.data.split("_")[1])
-        if card_num in room["taken_cards"]:
-            bot.answer_callback_query(call.id, "ቀድሞ ተይዟል!", show_alert=True)
-            return
-
-        if user_id not in room["players"]:
-            bal = get_balance(user_id, name)
-            if bal < ENTRY_FEE:
-                bot.answer_callback_query(call.id, f"❌ በቂ ባላንስ የለዎትም! ቢያንስ {ENTRY_FEE} ብር ያስፈልጋል።", show_alert=True)
-                return
-            update_balance(user_id, -ENTRY_FEE)
-            room["pot"] += ENTRY_FEE
-        else:
-            old_card = room["players"][user_id]["card_num"]
-            del room["taken_cards"][old_card]
-
-        room["taken_cards"][card_num] = user_id
-        room["players"][user_id] = {"name": name, "card_num": card_num, "msg_id": call.message.message_id}
-
-        prize = room["pot"] * (1 - HOUSE_CUT)
-        bot.answer_callback_query(call.id, f"✅ ካርቴላ #{card_num} ተመዝግቧል! ({ENTRY_FEE} ብር ተቀንሷል)")
-
-        text = (
-            f"✅ **ካርቴላ #{card_num} ተመዝግቧል!**\n"
-            f"👥 ተጫዋቾች፦ **{len(room['players'])}** | 🏆 የአሸናፊ ሽልማት፦ **{prize:.2f} ብር**\n\n"
-            + format_card(card_num, [])
-        )
-        markup = types.InlineKeyboardMarkup()
-        markup.add(types.InlineKeyboardButton("🚀 ጨዋታውን አስጀምር", callback_data="start_round"))
-        bot.edit_message_text(text, call.message.chat.id, call.message.message_id, reply_markup=markup, parse_mode="Markdown")
-
-    elif call.data == "start_round":
-        if room["status"] == "playing":
-            return
-        if len(room["players"]) < 1:
-            bot.answer_callback_query(call.id, "ቢያንስ 1 ተጫዋች ያስፈልጋል!")
-            return
-
-        room["status"] = "playing"
-        room["called"] = []
-        room["pool"] = list(range(1, 76))
-        random.shuffle(room["pool"])
-        threading.Thread(target=auto_draw_numbers, daemon=True).start()
-
-    elif call.data == "claim_bingo":
-        if room["status"] != "playing" or user_id not in room["players"]:
-            return
-
-        card_num = room["players"][user_id]["card_num"]
-        if check_winner(ALL_CARDS[card_num], room["called"]):
-            room["status"] = "waiting"
-            winner_name = room["players"][user_id]["name"]
-            
-            prize = room["pot"] * (1 - HOUSE_CUT)
-            house_profit = room["pot"] * HOUSE_CUT
-            update_balance(user_id, prize)
-            update_balance(ADMIN_ID, house_profit)
-
-            for pid in list(room["players"].keys()):
-                try:
-                    bot.send_message(
-                        pid,
-                        f"🏆 **BINGO! ጨዋታው አልቋል!** 🏆\n\n"
-                        f"🎉 አሸናፊ፦ **{winner_name}**\n"
-                        f"🎫 አሸናፊ ካርቴላ፦ **#{card_num}**\n"
-                        f"💰 የተሸለመው ገንዘብ፦ **{prize:.2f} ብር**",
-                        parse_mode="Markdown"
-                    )
-                except:
-                    pass
-
-            room["players"].clear()
-            room["taken_cards"].clear()
-            room["pot"] = 0.0
-        else:
-            bot.answer_callback_query(call.id, "❌ ገና አልሞላም!", show_alert=True)
-
-def auto_draw_numbers():
-    while room["status"] == "playing" and room["pool"]:
-        drawn = room["pool"].pop()
-        room["called"].append(drawn)
-        letter = "B" if drawn <= 15 else "I" if drawn <= 30 else "N" if drawn <= 45 else "G" if drawn <= 60 else "O"
-        prize = room["pot"] * (1 - HOUSE_CUT)
-
-        markup = types.InlineKeyboardMarkup()
-        markup.add(types.InlineKeyboardButton("🏆 BINGO! (አሸንፌያለሁ)", callback_data="claim_bingo"))
-
-        for pid, pdata in list(room["players"].items()):
-            text = (
-                f"📢 የወጣው ቁጥር፦ **{letter}-{drawn}** ({len(room['called'])}/75)\n"
-                f"🏆 ሽልማት፦ **{prize:.2f} ብር** | 👥 ተጫዋቾች፦ {len(room['players'])}\n\n"
-                + format_card(pdata["card_num"], room["called"])
-            )
-            try:
-                bot.edit_message_text(text, pid, pdata["msg_id"], reply_markup=markup, parse_mode="Markdown")
-            except:
-                pass
-        time.sleep(4)
-
-    if room["status"] == "playing":
-        room["status"] = "waiting"
-        for pid in list(room["players"].keys()):
-            update_balance(pid, ENTRY_FEE)
-            try:
-                bot.send_message(pid, f"⚠️ ያለ አሸናፊ ስላለቀ የመመዝገቢያ {ENTRY_FEE} ብርዎ ተመልሶልዎታል።")
-            except:
-                pass
-        room["players"].clear()
-        room["taken_cards"].clear()
-        room["pot"] = 0.0
+def num_label(n):
+    letter = "B" if n <= 15 else "I" if n <= 30 else "N" if n <= 45 else "G" if n <= 60 else "O"
+    return f"{letter}-{n}"
 
 def check_winner(card, called):
     cols = ['B', 'I', 'N', 'G', 'O']
@@ -311,14 +92,245 @@ def check_winner(card, called):
     if all(grid[i][i] for i in range(5)) or all(grid[i][4 - i] for i in range(5)):
         return True
     return False
-from flask import Flask
-import os
 
-app = Flask(__name__)
+def auto_draw_numbers():
+    while True:
+        with room_lock:
+            if room["status"] != "playing" or not room["pool"]:
+                break
+            drawn = room["pool"].pop()
+            room["called"].append(drawn)
+        time.sleep(4)
 
+    with room_lock:
+        if room["status"] == "playing":
+            room["status"] = "waiting"
+            for pid in list(room["players"].keys()):
+                update_balance(pid, ENTRY_FEE)
+                try:
+                    bot.send_message(pid, f"⚠️ ያለ አሸናፊ ስላለቀ የመመዝገቢያ {ENTRY_FEE} ብርዎ ተመልሶልዎታል።")
+                except Exception:
+                    pass
+            room["players"].clear()
+            room["taken_cards"].clear()
+            room["pot"] = 0.0
+
+# ================= 4. Mini App / Web API Routes =================
 @app.route('/')
 def home():
-    return "Bingo Bot is Running!"
+    return render_template("index.html")
+
+@app.route('/api/state')
+def api_state():
+    user_id = int(request.args.get("user_id", 0))
+    name = request.args.get("name", "")
+    bal = get_balance(user_id, name) if user_id else 0.0
+
+    with room_lock:
+        my_player = room["players"].get(user_id)
+        my_card_num = my_player["card_num"] if my_player else None
+        my_card = ALL_CARDS[my_card_num] if my_card_num else None
+        last_drawn = room["called"][-1] if room["called"] else None
+        return jsonify({
+            "status": room["status"],
+            "balance": bal,
+            "entry_fee": ENTRY_FEE,
+            "players_count": len(room["players"]),
+            "prize": room["pot"] * (1 - HOUSE_CUT),
+            "taken_cards": list(room["taken_cards"].keys()),
+            "my_card_num": my_card_num,
+            "my_card": my_card,
+            "called": room["called"],
+            "last_drawn_label": num_label(last_drawn) if last_drawn else None,
+            "last_winner": room["last_winner"]
+        })
+
+@app.route('/api/pick', methods=['POST'])
+def api_pick():
+    data = request.get_json(force=True)
+    user_id = int(data["user_id"])
+    name = data.get("name", "Player")
+    card_num = int(data["card_num"])
+
+    with room_lock:
+        if room["status"] == "playing":
+            return jsonify({"ok": False, "message": "⏳ ጨዋታው ተጀምሯል!"})
+        if card_num < 1 or card_num > 100 or card_num in room["taken_cards"]:
+            return jsonify({"ok": False, "message": "⚠️ ይህ ካርቴላ ተይዟል!"})
+
+        if user_id not in room["players"]:
+            bal = get_balance(user_id, name)
+            if bal < ENTRY_FEE:
+                return jsonify({"ok": False, "message": f"❌ በቂ ባላንስ የለዎትም! ({ENTRY_FEE} ብር ያስፈልጋል)"})
+            update_balance(user_id, -ENTRY_FEE)
+            room["pot"] += ENTRY_FEE
+        else:
+            old_card = room["players"][user_id]["card_num"]
+            del room["taken_cards"][old_card]
+
+        room["taken_cards"][card_num] = user_id
+        room["players"][user_id] = {"name": name, "card_num": card_num}
+        return jsonify({"ok": True, "message": f"✅ ካርቴላ #{card_num} ተመዝግቧል!"})
+
+@app.route('/api/start', methods=['POST'])
+def api_start():
+    with room_lock:
+        if room["status"] == "playing":
+            return jsonify({"ok": False, "message": "ጨዋታው ቀድሞ ተጀምሯል!"})
+        if len(room["players"]) < 1:
+            return jsonify({"ok": False, "message": "ቢያንስ 1 ተጫዋች ያስፈልጋል!"})
+        room["status"] = "playing"
+        room["called"] = []
+        room["pool"] = list(range(1, 76))
+        room["last_winner"] = None
+        random.shuffle(room["pool"])
+        threading.Thread(target=auto_draw_numbers, daemon=True).start()
+        return jsonify({"ok": True, "message": "🚀 ጨዋታው ተጀምሯል!"})
+
+@app.route('/api/claim', methods=['POST'])
+def api_claim():
+    data = request.get_json(force=True)
+    user_id = int(data["user_id"])
+
+    with room_lock:
+        if room["status"] != "playing" or user_id not in room["players"]:
+            return jsonify({"ok": False, "message": "አሁን አይቻልም"})
+        card_num = room["players"][user_id]["card_num"]
+        if check_winner(ALL_CARDS[card_num], room["called"]):
+            room["status"] = "waiting"
+            winner_name = room["players"][user_id]["name"]
+            prize = room["pot"] * (1 - HOUSE_CUT)
+            house_profit = room["pot"] * HOUSE_CUT
+            update_balance(user_id, prize)
+            update_balance(ADMIN_ID, house_profit)
+            room["last_winner"] = {"name": winner_name, "card_num": card_num, "prize": prize}
+
+            for pid in list(room["players"].keys()):
+                try:
+                    bot.send_message(
+                        pid,
+                        f"🏆 **BINGO! ጨዋታው አልቋል!** 🏆
+
+"
+                        f"🎉 አሸናፊ፦ **{winner_name}**
+"
+                        f"🎫 አሸናፊ ካርቴላ፦ **#{card_num}**
+"
+                        f"💰 የተሸለመው ገንዘብ፦ **{prize:.2f} ብር**",
+                        parse_mode="Markdown"
+                    )
+                except Exception:
+                    pass
+
+            room["players"].clear()
+            room["taken_cards"].clear()
+            room["pot"] = 0.0
+            return jsonify({"ok": True, "message": f"🏆 BINGO! {prize:.2f} ብር አሸንፈዋል!"})
+        return jsonify({"ok": False, "message": "❌ ገና አልሞላም!"})
+
+# ================= 5. የቴሌግራም ቦት ትዕዛዞች =================
+def play_inline_markup():
+    markup = types.InlineKeyboardMarkup()
+    markup.add(types.InlineKeyboardButton("Play 🎮", web_app=types.WebAppInfo(url=WEBAPP_URL)))
+    return markup
+
+def promo_text():
+    return (
+        "🔥 🥇 ዛሬ አንድ ጨዋታ ቦነስ 20 ብር አለ!
+"
+        "ገብተው እድሎን ይሞክሩ! 🎯
+
+"
+        "Beteseb Bingo እየደራ ነው — አሁን ይግቡ! 🚀
+
+"
+        "🎁 አዲስ ተጫዋቾች 20 ብር ቦነስ - በቀጥታ ያገኛሉ
+"
+        "💰 ፈጣን ገቢ እና ወጪ በቴሌብር / CBE
+"
+        "🏆 ብዙዎች እያሸነፉ ነው... ቀጣዩ እርስዎ ሊሆኑ ይችላሉ!
+
+"
+        "🚀 ቦነስዎን ይውሰዱ • ይጫወቱ • ያሸንፉ!"
+    )
+
+@bot.message_handler(commands=['start'])
+def start(message):
+    user_id = message.from_user.id
+    name = message.from_user.first_name
+    bal = get_balance(user_id, name)
+
+    reply_markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+    reply_markup.add("💰 ባላንስ (Wallet)", "💳 ብር አስገባ (Deposit)", "💸 ወጪ አድርግ (Withdraw)")
+
+    if PROMO_IMAGE:
+        bot.send_photo(message.chat.id, PROMO_IMAGE, caption=promo_text(), reply_markup=play_inline_markup())
+    else:
+        bot.send_message(message.chat.id, promo_text(), reply_markup=play_inline_markup())
+
+    bot.send_message(
+        message.chat.id,
+        f"💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር** | 🎟 የካርቴላ ዋጋ፦ **{ENTRY_FEE} ብር**",
+        reply_markup=reply_markup,
+        parse_mode="Markdown"
+    )
+
+@bot.message_handler(commands=['promo'])
+def send_promo(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    if PROMO_IMAGE:
+        bot.send_photo(message.chat.id, PROMO_IMAGE, caption=promo_text(), reply_markup=play_inline_markup())
+    else:
+        bot.send_message(message.chat.id, promo_text(), reply_markup=play_inline_markup())
+
+@bot.message_handler(commands=['add'])
+def admin_add_balance(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    try:
+        parts = message.text.split()
+        target_id = int(parts[1])
+        amount = float(parts[2])
+        update_balance(target_id, amount)
+        bot.reply_to(message, f"✅ ለተጠቃሚ `{target_id}` **{amount} ብር** ተጨምሯል።", parse_mode="Markdown")
+        bot.send_message(target_id, f"💰 አድሚኑ **{amount} ብር** ወደ አካውንትዎ ገቢ አድርጓል!")
+    except Exception:
+        bot.reply_to(message, "❌ አጠቃቀም፦ `/add USER_ID AMOUNT`", parse_mode="Markdown")
+
+@bot.message_handler(func=lambda m: True)
+def menu_handler(message):
+    user_id = message.from_user.id
+    name = message.from_user.first_name
+    bal = get_balance(user_id, name)
+
+    if message.text == "💰 ባላንስ (Wallet)":
+        bot.send_message(message.chat.id, f"🆔 የእርስዎ ID፦ `{user_id}`
+💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር**", parse_mode="Markdown")
+
+    elif message.text == "💳 ብር አስገባ (Deposit)":
+        bot.send_message(
+            message.chat.id,
+            f"💳 **ብር ለማስገባት፦**
+
+"
+            f"1. በቴሌብር (Telebirr) ወይም CBE ወደ `{PAYMENT_PHONE}` ይላኩ።
+"
+            f"2. የከፈሉበትን ደረሰኝ (Screenshot) እና የእርስዎን ID (`{user_id}`) ለአድሚን ይላኩ።
+"
+            f"3. ወዲያውኑ ባላንስዎ ይሞላል።",
+            parse_mode="Markdown"
+        )
+
+    elif message.text == "💸 ወጪ አድርግ (Withdraw)":
+        bot.send_message(
+            message.chat.id,
+            f"💸 **ብር ወጪ ለማድረግ፦**
+
+"
+            f"ቀሪ ሂሳብዎ **{bal:.2f} ብር** ነው። ወጪ ለማድረግ የሚፈልጉትን መጠን እና የቴሌብር/ባንክ ቁጥርዎን ለአድሚን ይላኩ።",
+            parse_mode="Markdown"
+        )
 
 def run_web():
     port = int(os.environ.get("PORT", 8080))
@@ -326,5 +338,5 @@ def run_web():
 
 threading.Thread(target=run_web, daemon=True).start()
 
-print("Wallet ቢንጎ ቦት ስራ ጀምሯል...")
+print("Beteseb Bingo Mini App + Bot ስራ ጀምሯል...")
 bot.infinity_polling()
