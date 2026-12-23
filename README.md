@@ -1,2 +1,0 @@
-# -Beteseb-bingo
-ይጫወቱ ይዝናኑ 
