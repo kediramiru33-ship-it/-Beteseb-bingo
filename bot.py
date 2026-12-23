@@ -12,7 +12,10 @@ from telebot import types
 TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "7211055290").strip())
 PAYMENT_PHONE = os.environ.get("PAYMENT_PHONE", "0916508131").strip()
-WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://beteseb-bingo-e3nl.onrender.com").strip().rstrip("/")
+_raw_webapp = os.environ.get("WEBAPP_URL", "https://beteseb-bingo-e3nl.onrender.com").strip().rstrip("/")
+if _raw_webapp and not _raw_webapp.startswith("http"):
+    _raw_webapp = "https://" + _raw_webapp
+WEBAPP_URL = _raw_webapp
 PROMO_IMAGE = os.environ.get("PROMO_IMAGE", "").strip()
 RECEIPT_VERIFY_URL = os.environ.get("RECEIPT_VERIFY_URL", "").strip()
 RECEIPT_API_KEY = os.environ.get("RECEIPT_API_KEY", "").strip()
@@ -109,7 +112,20 @@ def setup_bot_commands():
         types.BotCommand("support", "Contact support"),
     ]
     try:
-        bot.set_my_commands(commands)
+        bot.delete_my_commands()
+    except Exception:
+        pass
+    for scope in (None, types.BotCommandScopeAllPrivateChats(), types.BotCommandScopeDefault()):
+        try:
+            if scope is None:
+                bot.set_my_commands(commands)
+            else:
+                bot.set_my_commands(commands, scope=scope)
+        except Exception:
+            pass
+    try:
+        # Show the /commands list when Menu is tapped (like the screenshot)
+        bot.set_chat_menu_button(menu_button=types.MenuButtonCommands())
     except Exception:
         pass
 
@@ -466,6 +482,14 @@ def withdraw_cmd(message):
     )
 
 
+@bot.message_handler(commands=['setmenu'])
+def setmenu_cmd(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    setup_bot_commands()
+    bot.reply_to(message, "✅ Menu commands & button refreshed.")
+
+
 @bot.message_handler(commands=['promo'])
 def send_promo(message):
     if message.from_user.id != ADMIN_ID:
@@ -568,27 +592,44 @@ def callback_handler(call):
     except Exception:
         pass
 
-    class DummyMsg:
-        def __init__(self, chat_id, uid, first_name):
-            self.chat = types.Chat(id=chat_id, type="private")
-            self.from_user = types.User(id=uid, is_bot=False, first_name=first_name)
-            self.text = ""
-
-    dm = DummyMsg(msg.chat.id, user_id, call.from_user.first_name or "Player")
+    chat_id = msg.chat.id
+    first_name = call.from_user.first_name or "Player"
     if data == "menu_balance":
-        balance_cmd(dm)
+        bal = get_balance(user_id, first_name)
+        bot.send_message(chat_id, f"🆔 የእርስዎ ID፦ `{user_id}`\n💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር**", parse_mode="Markdown")
     elif data == "menu_deposit":
-        deposit_cmd(dm)
+        send_deposit_prompt(chat_id, user_id)
     elif data == "menu_withdraw":
-        withdraw_cmd(dm)
+        bal = get_balance(user_id, first_name)
+        bot.send_message(
+            chat_id,
+            f"💸 **ብር ወጪ ለማድረግ፦**\n\nቀሪ ሂሳብዎ **{bal:.2f} ብር** ነው። የሚፈልጉትን መጠን እና የቴሌብር/ባንክ ቁጥርዎን ለአድሚን ይላኩ።",
+            parse_mode="Markdown",
+        )
     elif data == "menu_support":
-        support_cmd(dm)
+        bot.send_message(chat_id, f"🛟 **ድጋፍ ለማግኘት፦**\nስልክ / ክፍያ፦ `{PAYMENT_PHONE}`\nAdmin ID: `{ADMIN_ID}`", parse_mode="Markdown")
     elif data == "menu_instruction":
-        instruction_cmd(dm)
+        bot.send_message(
+            chat_id,
+            (
+                "📖 **የቢንጎ አጫወት መመሪያ፦**\n"
+                "1. **Play 🎮** በመጫን ከ 1–100 ካርቴላ ይምረጡ።\n"
+                "2. ጨዋታው ሲጀምር የሚወጡትን ቁጥሮች ይከታተሉ።\n"
+                "3. መስመር (Row, Column ወይም Diagonal) ሲሞላ **BINGO!** ይጫኑ።"
+            ),
+            parse_mode="Markdown",
+        )
     elif data == "menu_transfer":
-        transfer_cmd(dm)
+        transfer_states[user_id] = True
+        bot.send_message(chat_id, "🎁 ብር ለማስተላለፍ በዚህ ቅርጸት ይላኩ፦\n`RECEIVER_ID AMOUNT`\nምሳሌ፦ `123456789 50`", parse_mode="Markdown")
     elif data == "menu_invite":
-        invite_cmd(dm)
+        bot_username = ""
+        try:
+            bot_username = bot.get_me().username or ""
+        except Exception:
+            pass
+        link = f"https://t.me/{bot_username}?start={user_id}" if bot_username else f"ID: {user_id}"
+        bot.send_message(chat_id, f"🔗 **ጓደኞችዎን ይጋብዙ፦**\n{link}", parse_mode="Markdown")
 
 @bot.message_handler(content_types=['photo'])
 def photo_deposit_handler(message):
