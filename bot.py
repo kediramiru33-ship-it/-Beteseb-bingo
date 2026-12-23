@@ -402,6 +402,10 @@ def start(message):
     name = message.from_user.first_name
     bal = get_balance(user_id, name)
 
+    reply_markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+    reply_markup.add("🎮 Play Bingo", "💳 Deposit")
+    reply_markup.add("💰 Balance", "💸 Withdraw")
+
     if PROMO_IMAGE:
         bot.send_photo(message.chat.id, PROMO_IMAGE, caption=promo_text(), reply_markup=play_inline_markup())
     else:
@@ -410,7 +414,8 @@ def start(message):
     bot.send_message(
         message.chat.id,
         f"💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር** | 🎟 የካርቴላ ዋጋ፦ **{ENTRY_FEE} ብር**\n"
-        f"ከታች ያለውን **Menu** ተጠቅመው `/deposit`፣ `/balance` ወይም `/withdraw` ይምረጡ።",
+        f"ከታች ያሉትን ቁልፎች ወይም **Menu** ተጠቅመው ይጠቀሙ።",
+        reply_markup=reply_markup,
         parse_mode="Markdown",
     )
 
@@ -489,6 +494,19 @@ def text_handler(message):
     user_id = message.from_user.id
     txt = (message.text or "").strip()
     state = deposit_states.get(user_id)
+
+    if txt == "🎮 Play Bingo":
+        play_cmd(message)
+        return
+    if txt == "💳 Deposit":
+        deposit_cmd(message)
+        return
+    if txt == "💰 Balance":
+        balance_cmd(message)
+        return
+    if txt == "💸 Withdraw":
+        withdraw_cmd(message)
+        return
 
     if state and state.get("step") == "awaiting_amount":
         try:
