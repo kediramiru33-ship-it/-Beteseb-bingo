@@ -17,6 +17,7 @@ PROMO_IMAGE = os.environ.get("PROMO_IMAGE", "").strip()
 RECEIPT_VERIFY_URL = os.environ.get("RECEIPT_VERIFY_URL", "").strip()
 RECEIPT_API_KEY = os.environ.get("RECEIPT_API_KEY", "").strip()
 ENTRY_FEE = 10
+MIN_DEPOSIT = 10
 HOUSE_CUT = 0.20
 
 if not TOKEN:
@@ -25,7 +26,8 @@ if not TOKEN:
 bot = telebot.TeleBot(TOKEN)
 app = Flask(__name__)
 
-pending_deposits = {}  # {user_id: True}
+# {user_id: {"step": "awaiting_amount" | "awaiting_receipt", "amount": float | None}}
+deposit_states = {}
 
 
 def init_db():
@@ -94,10 +96,24 @@ def record_receipt(ref_code, user_id, amount, provider):
 init_db()
 
 
+def setup_bot_commands():
+    """በቴሌግራም ከታች ያለውን የ Menu ቁልፍ ትዕዛዞች ያዘጋጃል።"""
+    commands = [
+        types.BotCommand("start", "ቦቱን ያስጀምሩ"),
+        types.BotCommand("play", "ቢንጎ ይጫወቱ"),
+        types.BotCommand("balance", "ቀሪ ሂሳብ ይመልከቱ"),
+        types.BotCommand("deposit", "ብር ያስገቡ"),
+        types.BotCommand("withdraw", "ብር ወጪ ያድርጉ"),
+    ]
+    try:
+        bot.set_my_commands(commands)
+    except Exception:
+        pass
+
+
 def extract_receipt_info(text):
-    """ከደረሰኝ ጽሑፍ ወይም SMS የማረጋገጫ ኮድ (Reference) እና መጠን ለመለየት።"""
     clean = text.strip()
-    ref_match = re.search(r"\b([A-Z]{2,4}\d{6,14}|FT\d{8,14}|\d{10,16})\b", clean, re.IGNORECASE)
+    ref_match = re.search(r"([A-Z]{2,4}\d{6,14}|FT\d{8,14}|\d{10,16})", clean, re.IGNORECASE)
     ref_code = ref_match.group(1).upper() if ref_match else None
 
     amt_match = re.search(r"(?:ETB|ብር|Birr)\s*[:\-]?\s*([0-9]+(?:\.[0-9]{1,2})?)", clean, re.IGNORECASE)
@@ -110,11 +126,6 @@ def extract_receipt_info(text):
 
 
 def verify_receipt_external(ref_code, raw_text):
-    """
-    አማራጭ የውጭ API ማረጋገጫ (RECEIPT_VERIFY_URL ከተዋቀረ)።
-    በኢትዮጵያ የባንክ/ቴሌብር ደረሰኞች ላይ ቀጥታ የመንግስት/ባንክ API ሳይኖር
-    በራስህ verification endpoint ወይም በቅርጸት/ድግግሞሽ ፍተሻ ይሰራል።
-    """
     if not RECEIPT_VERIFY_URL:
         return None
     headers = {"Content-Type": "application/json"}
@@ -299,9 +310,13 @@ def api_claim():
                     bot.send_message(
                         pid,
                         (
-                            f"🏆 **BINGO! ጨዋታው አልቋል!** 🏆\n\n"
-                            f"🎉 አሸናፊ፦ **{winner_name}**\n"
-                            f"🎫 አሸናፊ ካርቴላ፦ **#{card_num}**\n"
+                            f"🏆 **BINGO! ጨዋታው አልቋል!** 🏆
+
+"
+                            f"🎉 አሸናፊ፦ **{winner_name}**
+"
+                            f"🎫 አሸናፊ ካርቴላ፦ **#{card_num}**
+"
                             f"💰 የተሸለመው ገንዘብ፦ **{prize:.2f} ብር**"
                         ),
                         parse_mode="Markdown",
@@ -324,23 +339,41 @@ def play_inline_markup():
 
 def promo_text():
     return (
-        "🔥 🥇 ዛሬ አንድ ጨዋታ ቦነስ 20 ብር አለ!\n"
-        "ገብተው እድሎን ይሞክሩ! 🎯\n\n"
-        "Beteseb Bingo እየደራ ነው — አሁን ይግቡ! 🚀\n\n"
-        "🎁 አዲስ ተጫዋቾች 20 ብር ቦነስ - በቀጥታ ያገኛሉ\n"
-        "💰 ፈጣን ገቢ እና ወጪ በቴሌብር / CBE\n"
-        "🏆 ብዙዎች እያሸነፉ ነው... ቀጣዩ እርስዎ ሊሆኑ ይችላሉ!\n\n"
+        "🔥 🥇 ዛሬ አንድ ጨዋታ ቦነስ 20 ብር አለ!
+"
+        "ገብተው እድሎን ይሞክሩ! 🎯
+
+"
+        "Beteseb Bingo እየደራ ነው — አሁን ይግቡ! 🚀
+
+"
+        "🎁 አዲስ ተጫዋቾች 20 ብር ቦነስ - በቀጥታ ያገኛሉ
+"
+        "💰 ፈጣን ገቢ እና ወጪ በቴሌብር / CBE
+"
+        "🏆 ብዙዎች እያሸነፉ ነው... ቀጣዩ እርስዎ ሊሆኑ ይችላሉ!
+
+"
         "🚀 ቦነስዎን ይውሰዱ • ይጫወቱ • ያሸንፉ!"
     )
 
 
-def process_auto_deposit(chat_id, user_id, raw_text):
+def send_deposit_prompt(chat_id, user_id):
+    deposit_states[user_id] = {"step": "awaiting_amount", "amount": None}
+    bot.send_message(chat_id, f"ማስገባት የፈለጉትን የብር መጠን ከ {MIN_DEPOSIT} ብር ጀምሮ ያስገቡ።:")
+
+
+def process_auto_deposit(chat_id, user_id, raw_text, expected_amount=None):
     ref_code, amount, provider = extract_receipt_info(raw_text)
+    if amount is None and expected_amount is not None:
+        amount = expected_amount
+
     if not ref_code:
         bot.send_message(
             chat_id,
-            "❌ የደረሰኝ ቁጥር (Reference / Transaction ID) ማግኘት አልተቻለም።\n"
-            "የቴሌብር ወይም CBE የክፍያ SMS/ደረሰኝ ጽሑፍ ወይም ሊንክ በቀጥታ ይላኩ።",
+            "❌ የደረሰኝ ቁጥር (Reference / Transaction ID) ማግኘት አልተቻለም።
+"
+            "የቴሌብር ወይም CBE የክፍያ SMS/ደረሰኝ ጽሑፍ በቀጥታ ይላኩ።",
         )
         return
 
@@ -348,7 +381,6 @@ def process_auto_deposit(chat_id, user_id, raw_text):
         bot.send_message(chat_id, f"⚠️ ይህ ደረሰኝ (`{ref_code}`) ቀድሞ ጥቅም ላይ ውሏል።", parse_mode="Markdown")
         return
 
-    ext_result = None
     if RECEIPT_VERIFY_URL:
         try:
             ext_result = verify_receipt_external(ref_code, raw_text)
@@ -361,27 +393,27 @@ def process_auto_deposit(chat_id, user_id, raw_text):
         amount = float(ext_result.get("amount", amount or 0))
         provider = ext_result.get("provider", provider)
 
-    if amount is None or amount <= 0:
-        bot.send_message(
-            chat_id,
-            "❌ በደረሰኙ ላይ የገንዘብ መጠን (ብር / ETB) ግልጽ አይደለም።\n"
-            "ምሳሌ፦ `FT1234567890 50 ETB` ወይም የSMS ጽሑፉን ይላኩ።",
-            parse_mode="Markdown",
-        )
+    if amount is None or amount < MIN_DEPOSIT:
+        bot.send_message(chat_id, f"❌ ትንሹ የማስገቢያ መጠን {MIN_DEPOSIT} ብር ነው።")
         return
 
     record_receipt(ref_code, user_id, amount, provider)
     update_balance(user_id, amount)
     new_bal = get_balance(user_id)
-    pending_deposits.pop(user_id, None)
+    deposit_states.pop(user_id, None)
 
     bot.send_message(
         chat_id,
         (
-            f"✅ **ክፍያው በራስ-ሰር ተረጋግጧል!**\n\n"
-            f"🏦 መንገድ፦ **{provider}**\n"
-            f"🧾 ኮድ፦ `{ref_code}`\n"
-            f"💵 የተጨመረው፦ **{amount:.2f} ብር**\n"
+            f"✅ **ክፍያው በራስ-ሰር ተረጋግጧል!**
+
+"
+            f"🏦 መንገድ፦ **{provider}**
+"
+            f"🧾 ኮድ፦ `{ref_code}`
+"
+            f"💵 የተጨመረው፦ **{amount:.2f} ብር**
+"
             f"💰 አዲስ ባላንስዎ፦ **{new_bal:.2f} ብር**"
         ),
         parse_mode="Markdown",
@@ -394,9 +426,6 @@ def start(message):
     name = message.from_user.first_name
     bal = get_balance(user_id, name)
 
-    reply_markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-    reply_markup.add("💰 ባላንስ (Wallet)", "💳 ብር አስገባ (Deposit)", "💸 ወጪ አድርግ (Withdraw)")
-
     if PROMO_IMAGE:
         bot.send_photo(message.chat.id, PROMO_IMAGE, caption=promo_text(), reply_markup=play_inline_markup())
     else:
@@ -404,8 +433,41 @@ def start(message):
 
     bot.send_message(
         message.chat.id,
-        f"💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር** | 🎟 የካርቴላ ዋጋ፦ **{ENTRY_FEE} ብር**",
-        reply_markup=reply_markup,
+        f"💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር** | 🎟 የካርቴላ ዋጋ፦ **{ENTRY_FEE} ብር**
+"
+        f"ከታች ያለውን **Menu** ተጠቅመው `/deposit`፣ `/balance` ወይም `/withdraw` ይምረጡ።",
+        parse_mode="Markdown",
+    )
+
+
+@bot.message_handler(commands=['play'])
+def play_cmd(message):
+    bot.send_message(message.chat.id, "🎮 ጨዋታውን ለመክፈት ከታች ያለውን ቁልፍ ይጫኑ፦", reply_markup=play_inline_markup())
+
+
+@bot.message_handler(commands=['balance'])
+def balance_cmd(message):
+    user_id = message.from_user.id
+    name = message.from_user.first_name
+    bal = get_balance(user_id, name)
+    bot.send_message(message.chat.id, f"🆔 የእርስዎ ID፦ `{user_id}`
+💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር**", parse_mode="Markdown")
+
+
+@bot.message_handler(commands=['deposit'])
+def deposit_cmd(message):
+    send_deposit_prompt(message.chat.id, message.from_user.id)
+
+
+@bot.message_handler(commands=['withdraw'])
+def withdraw_cmd(message):
+    user_id = message.from_user.id
+    bal = get_balance(user_id, message.from_user.first_name)
+    bot.send_message(
+        message.chat.id,
+        f"💸 **ብር ወጪ ለማድረግ፦**
+
+ቀሪ ሂሳብዎ **{bal:.2f} ብር** ነው። የሚፈልጉትን መጠን እና የቴሌብር/ባንክ ቁጥርዎን ለአድሚን ይላኩ።",
         parse_mode="Markdown",
     )
 
@@ -439,51 +501,51 @@ def admin_add_balance(message):
 def photo_deposit_handler(message):
     user_id = message.from_user.id
     caption = (message.caption or "").strip()
+    state = deposit_states.get(user_id)
+    expected = state.get("amount") if state else None
     if caption:
-        process_auto_deposit(message.chat.id, user_id, caption)
+        process_auto_deposit(message.chat.id, user_id, caption, expected_amount=expected)
     else:
         bot.send_message(
             message.chat.id,
-            "📸 የፎቶ ደረሰኝ ብቻ በራስ-ሰር ማረጋገጥ አስተማማኝ ስላልሆነ፣ እባክዎ የክፍያ **SMS / Transaction ID እና መጠን** በጽሑፍ ይላኩ።\n"
-            "ምሳሌ፦ `FT2635812345 50 ETB`",
-            parse_mode="Markdown",
+            "📸 የፎቶ ደረሰኝ ብቻ በራስ-ሰር ማረጋገጥ አስተማማኝ ስላልሆነ፣ የክፍያ **SMS / Transaction ID** በጽሑፍ ይላኩ።",
         )
 
 
 @bot.message_handler(func=lambda m: True)
-def menu_handler(message):
+def text_handler(message):
     user_id = message.from_user.id
-    name = message.from_user.first_name
-    bal = get_balance(user_id, name)
+    txt = (message.text or "").strip()
+    state = deposit_states.get(user_id)
 
-    if message.text == "💰 ባላንስ (Wallet)":
-        bot.send_message(message.chat.id, f"🆔 የእርስዎ ID፦ `{user_id}`\n💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር**", parse_mode="Markdown")
-    elif message.text == "💳 ብር አስገባ (Deposit)":
-        pending_deposits[user_id] = True
+    if state and state.get("step") == "awaiting_amount":
+        try:
+            amount = float(txt.replace(",", ""))
+        except ValueError:
+            bot.send_message(message.chat.id, f"⚠️ እባክዎ ቁጥር ብቻ ያስገቡ (ከ {MIN_DEPOSIT} ብር ጀምሮ)።")
+            return
+        if amount < MIN_DEPOSIT:
+            bot.send_message(message.chat.id, f"⚠️ ትንሹ የማስገቢያ መጠን {MIN_DEPOSIT} ብር ነው።")
+            return
+        deposit_states[user_id] = {"step": "awaiting_receipt", "amount": amount}
         bot.send_message(
             message.chat.id,
             (
-                f"💳 **ራስ-ሰር ብር ማስገቢያ (Auto Approve)፦**\n\n"
-                f"1. በቴሌብር (Telebirr) ወይም CBE ወደ `{PAYMENT_PHONE}` ይላኩ።\n"
-                f"2. የክፍያ **SMS ጽሑፍ ወይም Transaction ID + መጠን** እዚሁ ይላኩ።\n"
-                f"   ምሳሌ፦ `FT2635812345 50 ETB`\n"
-                f"3. ቦቱ በራሱ አረጋግጦ ባላንስዎን ይሞላል።"
+                f"💳 **{amount:.2f} ብር** ለማስገባት በቴሌብር ወይም CBE ወደ `{PAYMENT_PHONE}` ይላኩ።
+"
+                f"ከዚያ የክፍያ **SMS / Transaction ID** እዚሁ ይላኩ — ቦቱ በራሱ አረጋግጦ ይሞላል።"
             ),
             parse_mode="Markdown",
         )
-    elif message.text == "💸 ወጪ አድርግ (Withdraw)":
-        bot.send_message(
-            message.chat.id,
-            (
-                f"💸 **ብር ወጪ ለማድረግ፦**\n\n"
-                f"ቀሪ ሂሳብዎ **{bal:.2f} ብር** ነው። ወጪ ለማድረግ የሚፈልጉትን መጠን እና የቴሌብር/ባንክ ቁጥርዎን ለአድሚን ይላኩ።"
-            ),
-            parse_mode="Markdown",
-        )
-    else:
-        ref_code, amount, _ = extract_receipt_info(message.text)
-        if pending_deposits.get(user_id) or (ref_code and amount):
-            process_auto_deposit(message.chat.id, user_id, message.text)
+        return
+
+    if state and state.get("step") == "awaiting_receipt":
+        process_auto_deposit(message.chat.id, user_id, txt, expected_amount=state.get("amount"))
+        return
+
+    ref_code, amount, _ = extract_receipt_info(txt)
+    if ref_code and amount:
+        process_auto_deposit(message.chat.id, user_id, txt)
 
 
 def run_web():
@@ -491,7 +553,8 @@ def run_web():
     app.run(host="0.0.0.0", port=port)
 
 
+setup_bot_commands()
 threading.Thread(target=run_web, daemon=True).start()
 
-print("Beteseb Bingo Mini App + Auto-Deposit Bot ስራ ጀምሯል...")
+print("Beteseb Bingo Mini App + Menu/Auto-Deposit Bot ስራ ጀምሯል...")
 bot.infinity_polling()
