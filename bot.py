@@ -1,8 +1,10 @@
 import os
 import random
+import re
 import sqlite3
 import threading
 import time
+import requests
 import telebot
 from flask import Flask, jsonify, render_template, request
 from telebot import types
@@ -12,6 +14,8 @@ ADMIN_ID = int(os.environ.get("ADMIN_ID", "7211055290").strip())
 PAYMENT_PHONE = os.environ.get("PAYMENT_PHONE", "0916508131").strip()
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://beteseb-bingo-e3nl.onrender.com").strip().rstrip("/")
 PROMO_IMAGE = os.environ.get("PROMO_IMAGE", "").strip()
+RECEIPT_VERIFY_URL = os.environ.get("RECEIPT_VERIFY_URL", "").strip()
+RECEIPT_API_KEY = os.environ.get("RECEIPT_API_KEY", "").strip()
 ENTRY_FEE = 10
 HOUSE_CUT = 0.20
 
@@ -21,6 +25,8 @@ if not TOKEN:
 bot = telebot.TeleBot(TOKEN)
 app = Flask(__name__)
 
+pending_deposits = {}  # {user_id: True}
+
 
 def init_db():
     conn = sqlite3.connect("bingo_wallet.db", check_same_thread=False)
@@ -29,6 +35,13 @@ def init_db():
                     user_id INTEGER PRIMARY KEY,
                     name TEXT,
                     balance REAL DEFAULT 0.0
+                )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS used_receipts (
+                    ref_code TEXT PRIMARY KEY,
+                    user_id INTEGER,
+                    amount REAL,
+                    provider TEXT,
+                    verified_at TEXT
                 )""")
     conn.commit()
     conn.close()
@@ -52,12 +65,69 @@ def get_balance(user_id, name=""):
 def update_balance(user_id, amount):
     conn = sqlite3.connect("bingo_wallet.db", check_same_thread=False)
     c = conn.cursor()
+    c.execute("INSERT OR IGNORE INTO users (user_id, name, balance) VALUES (?, ?, 0.0)", (user_id, ""))
     c.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (amount, user_id))
     conn.commit()
     conn.close()
 
 
+def is_receipt_used(ref_code):
+    conn = sqlite3.connect("bingo_wallet.db", check_same_thread=False)
+    c = conn.cursor()
+    c.execute("SELECT 1 FROM used_receipts WHERE ref_code = ?", (ref_code,))
+    found = c.fetchone() is not None
+    conn.close()
+    return found
+
+
+def record_receipt(ref_code, user_id, amount, provider):
+    conn = sqlite3.connect("bingo_wallet.db", check_same_thread=False)
+    c = conn.cursor()
+    c.execute(
+        "INSERT INTO used_receipts (ref_code, user_id, amount, provider, verified_at) VALUES (?, ?, ?, ?, datetime('now'))",
+        (ref_code, user_id, amount, provider),
+    )
+    conn.commit()
+    conn.close()
+
+
 init_db()
+
+
+def extract_receipt_info(text):
+    """ከደረሰኝ ጽሑፍ ወይም SMS የማረጋገጫ ኮድ (Reference) እና መጠን ለመለየት።"""
+    clean = text.strip()
+    ref_match = re.search(r"\b([A-Z]{2,4}\d{6,14}|FT\d{8,14}|\d{10,16})\b", clean, re.IGNORECASE)
+    ref_code = ref_match.group(1).upper() if ref_match else None
+
+    amt_match = re.search(r"(?:ETB|ብር|Birr)\s*[:\-]?\s*([0-9]+(?:\.[0-9]{1,2})?)", clean, re.IGNORECASE)
+    if not amt_match:
+        amt_match = re.search(r"([0-9]+(?:\.[0-9]{1,2})?)\s*(?:ETB|ብር|Birr)", clean, re.IGNORECASE)
+    amount = float(amt_match.group(1)) if amt_match else None
+
+    provider = "CBE" if "CBE" in clean.upper() or (ref_code and ref_code.startswith("FT")) else "TELEBIRR"
+    return ref_code, amount, provider
+
+
+def verify_receipt_external(ref_code, raw_text):
+    """
+    አማራጭ የውጭ API ማረጋገጫ (RECEIPT_VERIFY_URL ከተዋቀረ)።
+    በኢትዮጵያ የባንክ/ቴሌብር ደረሰኞች ላይ ቀጥታ የመንግስት/ባንክ API ሳይኖር
+    በራስህ verification endpoint ወይም በቅርጸት/ድግግሞሽ ፍተሻ ይሰራል።
+    """
+    if not RECEIPT_VERIFY_URL:
+        return None
+    headers = {"Content-Type": "application/json"}
+    if RECEIPT_API_KEY:
+        headers["Authorization"] = f"Bearer {RECEIPT_API_KEY}"
+    resp = requests.post(
+        RECEIPT_VERIFY_URL,
+        json={"ref_code": ref_code, "raw_text": raw_text, "receiver_phone": PAYMENT_PHONE},
+        headers=headers,
+        timeout=12,
+    )
+    resp.raise_for_status()
+    return resp.json()
 
 
 def create_100_cards():
@@ -264,6 +334,60 @@ def promo_text():
     )
 
 
+def process_auto_deposit(chat_id, user_id, raw_text):
+    ref_code, amount, provider = extract_receipt_info(raw_text)
+    if not ref_code:
+        bot.send_message(
+            chat_id,
+            "❌ የደረሰኝ ቁጥር (Reference / Transaction ID) ማግኘት አልተቻለም።\n"
+            "የቴሌብር ወይም CBE የክፍያ SMS/ደረሰኝ ጽሑፍ ወይም ሊንክ በቀጥታ ይላኩ።",
+        )
+        return
+
+    if is_receipt_used(ref_code):
+        bot.send_message(chat_id, f"⚠️ ይህ ደረሰኝ (`{ref_code}`) ቀድሞ ጥቅም ላይ ውሏል።", parse_mode="Markdown")
+        return
+
+    ext_result = None
+    if RECEIPT_VERIFY_URL:
+        try:
+            ext_result = verify_receipt_external(ref_code, raw_text)
+        except Exception as e:
+            bot.send_message(chat_id, f"⚠️ የደረሰኝ ማረጋገጫ ሰርቨር ጊዜያዊ ችግር አጋጥሞታል ({e})።")
+            return
+        if not ext_result or not ext_result.get("valid"):
+            bot.send_message(chat_id, f"❌ ደረሰኙ (`{ref_code}`) ትክክለኛ መሆኑ አልተረጋገጠም።")
+            return
+        amount = float(ext_result.get("amount", amount or 0))
+        provider = ext_result.get("provider", provider)
+
+    if amount is None or amount <= 0:
+        bot.send_message(
+            chat_id,
+            "❌ በደረሰኙ ላይ የገንዘብ መጠን (ብር / ETB) ግልጽ አይደለም።\n"
+            "ምሳሌ፦ `FT1234567890 50 ETB` ወይም የSMS ጽሑፉን ይላኩ።",
+            parse_mode="Markdown",
+        )
+        return
+
+    record_receipt(ref_code, user_id, amount, provider)
+    update_balance(user_id, amount)
+    new_bal = get_balance(user_id)
+    pending_deposits.pop(user_id, None)
+
+    bot.send_message(
+        chat_id,
+        (
+            f"✅ **ክፍያው በራስ-ሰር ተረጋግጧል!**\n\n"
+            f"🏦 መንገድ፦ **{provider}**\n"
+            f"🧾 ኮድ፦ `{ref_code}`\n"
+            f"💵 የተጨመረው፦ **{amount:.2f} ብር**\n"
+            f"💰 አዲስ ባላንስዎ፦ **{new_bal:.2f} ብር**"
+        ),
+        parse_mode="Markdown",
+    )
+
+
 @bot.message_handler(commands=['start'])
 def start(message):
     user_id = message.from_user.id
@@ -311,6 +435,21 @@ def admin_add_balance(message):
         bot.reply_to(message, "❌ አጠቃቀም፦ `/add USER_ID AMOUNT`", parse_mode="Markdown")
 
 
+@bot.message_handler(content_types=['photo'])
+def photo_deposit_handler(message):
+    user_id = message.from_user.id
+    caption = (message.caption or "").strip()
+    if caption:
+        process_auto_deposit(message.chat.id, user_id, caption)
+    else:
+        bot.send_message(
+            message.chat.id,
+            "📸 የፎቶ ደረሰኝ ብቻ በራስ-ሰር ማረጋገጥ አስተማማኝ ስላልሆነ፣ እባክዎ የክፍያ **SMS / Transaction ID እና መጠን** በጽሑፍ ይላኩ።\n"
+            "ምሳሌ፦ `FT2635812345 50 ETB`",
+            parse_mode="Markdown",
+        )
+
+
 @bot.message_handler(func=lambda m: True)
 def menu_handler(message):
     user_id = message.from_user.id
@@ -320,13 +459,15 @@ def menu_handler(message):
     if message.text == "💰 ባላንስ (Wallet)":
         bot.send_message(message.chat.id, f"🆔 የእርስዎ ID፦ `{user_id}`\n💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር**", parse_mode="Markdown")
     elif message.text == "💳 ብር አስገባ (Deposit)":
+        pending_deposits[user_id] = True
         bot.send_message(
             message.chat.id,
             (
-                f"💳 **ብር ለማስገባት፦**\n\n"
+                f"💳 **ራስ-ሰር ብር ማስገቢያ (Auto Approve)፦**\n\n"
                 f"1. በቴሌብር (Telebirr) ወይም CBE ወደ `{PAYMENT_PHONE}` ይላኩ።\n"
-                f"2. የከፈሉበትን ደረሰኝ (Screenshot) እና የእርስዎን ID (`{user_id}`) ለአድሚን ይላኩ።\n"
-                f"3. ወዲያውኑ ባላንስዎ ይሞላል።"
+                f"2. የክፍያ **SMS ጽሑፍ ወይም Transaction ID + መጠን** እዚሁ ይላኩ።\n"
+                f"   ምሳሌ፦ `FT2635812345 50 ETB`\n"
+                f"3. ቦቱ በራሱ አረጋግጦ ባላንስዎን ይሞላል።"
             ),
             parse_mode="Markdown",
         )
@@ -339,6 +480,10 @@ def menu_handler(message):
             ),
             parse_mode="Markdown",
         )
+    else:
+        ref_code, amount, _ = extract_receipt_info(message.text)
+        if pending_deposits.get(user_id) or (ref_code and amount):
+            process_auto_deposit(message.chat.id, user_id, message.text)
 
 
 def run_web():
@@ -348,5 +493,5 @@ def run_web():
 
 threading.Thread(target=run_web, daemon=True).start()
 
-print("Beteseb Bingo Mini App + Bot ስራ ጀምሯል...")
+print("Beteseb Bingo Mini App + Auto-Deposit Bot ስራ ጀምሯል...")
 bot.infinity_polling()
