@@ -97,11 +97,16 @@ init_db()
 
 def setup_bot_commands():
     commands = [
-        types.BotCommand("start", "ቦቱን ያስጀምሩ"),
-        types.BotCommand("play", "ቢንጎ ይጫወቱ"),
-        types.BotCommand("balance", "ቀሪ ሂሳብ ይመልከቱ"),
-        types.BotCommand("deposit", "ብር ያስገቡ"),
-        types.BotCommand("withdraw", "ብር ወጪ ያድርጉ"),
+        types.BotCommand("start", "Start bot"),
+        types.BotCommand("register", "Register account"),
+        types.BotCommand("play", "Play bingo"),
+        types.BotCommand("deposit", "Deposit birr"),
+        types.BotCommand("balance", "Check balance"),
+        types.BotCommand("withdraw", "Withdraw birr"),
+        types.BotCommand("transfer", "Transfer balance"),
+        types.BotCommand("invite", "Invite friends"),
+        types.BotCommand("instruction", "How to play"),
+        types.BotCommand("support", "Contact support"),
     ]
     try:
         bot.set_my_commands(commands)
@@ -396,28 +401,40 @@ def process_auto_deposit(chat_id, user_id, raw_text, expected_amount=None):
     )
 
 
+def main_inline_markup():
+    markup = types.InlineKeyboardMarkup(row_width=2)
+    markup.add(types.InlineKeyboardButton("Play 🎮", web_app=types.WebAppInfo(url=WEBAPP_URL)))
+    markup.add(
+        types.InlineKeyboardButton("Balance 💵", callback_data="menu_balance"),
+        types.InlineKeyboardButton("Deposit 💰", callback_data="menu_deposit"),
+    )
+    markup.add(
+        types.InlineKeyboardButton("Contact Support...", callback_data="menu_support"),
+        types.InlineKeyboardButton("Instruction 📖", callback_data="menu_instruction"),
+    )
+    markup.add(
+        types.InlineKeyboardButton("Transfer 🎁", callback_data="menu_transfer"),
+        types.InlineKeyboardButton("Withdraw 💸", callback_data="menu_withdraw"),
+    )
+    markup.add(types.InlineKeyboardButton("Invite 🔗", callback_data="menu_invite"))
+    return markup
+
+
 @bot.message_handler(commands=['start'])
 def start(message):
     user_id = message.from_user.id
-    name = message.from_user.first_name
+    name = message.from_user.first_name or "Player"
     bal = get_balance(user_id, name)
 
-    reply_markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-    reply_markup.add("🎮 Play Bingo", "💳 Deposit")
-    reply_markup.add("💰 Balance", "💸 Withdraw")
-
-    if PROMO_IMAGE:
-        bot.send_photo(message.chat.id, PROMO_IMAGE, caption=promo_text(), reply_markup=play_inline_markup())
-    else:
-        bot.send_message(message.chat.id, promo_text(), reply_markup=play_inline_markup())
-
-    bot.send_message(
-        message.chat.id,
+    text = (
+        f"👋 Welcome back to **Beteseb Bingo**!\n"
         f"💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር** | 🎟 የካርቴላ ዋጋ፦ **{ENTRY_FEE} ብር**\n"
-        f"ከታች ያሉትን ቁልፎች ወይም **Menu** ተጠቅመው ይጠቀሙ።",
-        reply_markup=reply_markup,
-        parse_mode="Markdown",
+        f"ከታች ያሉትን ቁልፎች ወይም **Menu** ተጠቅመው ይምረጡ።"
     )
+    if PROMO_IMAGE:
+        bot.send_photo(message.chat.id, PROMO_IMAGE, caption=text, reply_markup=main_inline_markup(), parse_mode="Markdown")
+    else:
+        bot.send_message(message.chat.id, text, reply_markup=main_inline_markup(), parse_mode="Markdown")
 
 
 @bot.message_handler(commands=['play'])
@@ -474,6 +491,105 @@ def admin_add_balance(message):
         bot.reply_to(message, "❌ አጠቃቀም፦ `/add USER_ID AMOUNT`", parse_mode="Markdown")
 
 
+
+
+transfer_states = {}
+
+
+@bot.message_handler(commands=['register'])
+def register_cmd(message):
+    user_id = message.from_user.id
+    name = message.from_user.first_name or "Player"
+    bal = get_balance(user_id, name)
+    bot.send_message(
+        message.chat.id,
+        f"✅ አካውንትዎ ተመዝግቧል።\n🆔 ID: `{user_id}`\n💵 ቀሪ ሂሳብ፦ **{bal:.2f} ብር**",
+        parse_mode="Markdown",
+    )
+
+
+@bot.message_handler(commands=['instruction'])
+def instruction_cmd(message):
+    bot.send_message(
+        message.chat.id,
+        (
+            "📖 **የቢንጎ አጫወት መመሪያ፦**\n"
+            "1. **Play 🎮** በመጫን ከ 1–100 ካርቴላ ይምረጡ።\n"
+            "2. ጨዋታው ሲጀምር የሚወጡትን ቁጥሮች ይከታተሉ።\n"
+            "3. መስመር (Row, Column ወይም Diagonal) ሲሞላ **BINGO!** ይጫኑ።"
+        ),
+        parse_mode="Markdown",
+    )
+
+
+@bot.message_handler(commands=['support'])
+def support_cmd(message):
+    bot.send_message(
+        message.chat.id,
+        f"🛟 **ድጋፍ ለማግኘት፦**\nስልክ / ክፍያ፦ `{PAYMENT_PHONE}`\nAdmin ID: `{ADMIN_ID}`",
+        parse_mode="Markdown",
+    )
+
+
+@bot.message_handler(commands=['invite'])
+def invite_cmd(message):
+    user_id = message.from_user.id
+    bot_username = ""
+    try:
+        bot_username = bot.get_me().username or ""
+    except Exception:
+        pass
+    link = f"https://t.me/{bot_username}?start={user_id}" if bot_username else f"ID: {user_id}"
+    bot.send_message(
+        message.chat.id,
+        f"🔗 **ጓደኞችዎን ይጋብዙ፦**\n{link}",
+        parse_mode="Markdown",
+    )
+
+
+@bot.message_handler(commands=['transfer'])
+def transfer_cmd(message):
+    user_id = message.from_user.id
+    transfer_states[user_id] = True
+    bot.send_message(
+        message.chat.id,
+        "🎁 ብር ለማስተላለፍ በዚህ ቅርጸት ይላኩ፦\n`RECEIVER_ID AMOUNT`\nምሳሌ፦ `123456789 50`",
+        parse_mode="Markdown",
+    )
+
+
+@bot.callback_query_handler(func=lambda call: True)
+def callback_handler(call):
+    data = call.data
+    msg = call.message
+    user_id = call.from_user.id
+    try:
+        bot.answer_callback_query(call.id)
+    except Exception:
+        pass
+
+    class DummyMsg:
+        def __init__(self, chat_id, uid, first_name):
+            self.chat = types.Chat(id=chat_id, type="private")
+            self.from_user = types.User(id=uid, is_bot=False, first_name=first_name)
+            self.text = ""
+
+    dm = DummyMsg(msg.chat.id, user_id, call.from_user.first_name or "Player")
+    if data == "menu_balance":
+        balance_cmd(dm)
+    elif data == "menu_deposit":
+        deposit_cmd(dm)
+    elif data == "menu_withdraw":
+        withdraw_cmd(dm)
+    elif data == "menu_support":
+        support_cmd(dm)
+    elif data == "menu_instruction":
+        instruction_cmd(dm)
+    elif data == "menu_transfer":
+        transfer_cmd(dm)
+    elif data == "menu_invite":
+        invite_cmd(dm)
+
 @bot.message_handler(content_types=['photo'])
 def photo_deposit_handler(message):
     user_id = message.from_user.id
@@ -494,6 +610,29 @@ def text_handler(message):
     user_id = message.from_user.id
     txt = (message.text or "").strip()
     state = deposit_states.get(user_id)
+
+    if transfer_states.get(user_id):
+        transfer_states.pop(user_id, None)
+        try:
+            parts = txt.split()
+            receiver_id = int(parts[0])
+            amount = float(parts[1])
+            if amount <= 0 or receiver_id == user_id:
+                raise ValueError()
+            bal = get_balance(user_id, message.from_user.first_name or "Player")
+            if bal < amount:
+                bot.send_message(message.chat.id, f"❌ በቂ ባላንስ የለዎትም ({bal:.2f} ብር)።")
+                return
+            update_balance(user_id, -amount)
+            update_balance(receiver_id, amount)
+            bot.send_message(message.chat.id, f"✅ **{amount:.2f} ብር** ወደ `{receiver_id}` ተላልፏል።", parse_mode="Markdown")
+            try:
+                bot.send_message(receiver_id, f"🎁 ከ `{user_id}` **{amount:.2f} ብር** ተቀብለዋል።", parse_mode="Markdown")
+            except Exception:
+                pass
+        except Exception:
+            bot.send_message(message.chat.id, "❌ ትክክለኛ ቅርጸት አይደለም። ምሳሌ፦ `123456789 50`", parse_mode="Markdown")
+        return
 
     if txt == "🎮 Play Bingo":
         play_cmd(message)
