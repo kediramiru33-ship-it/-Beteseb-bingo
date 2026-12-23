@@ -26,7 +26,6 @@ if not TOKEN:
 bot = telebot.TeleBot(TOKEN)
 app = Flask(__name__)
 
-# {user_id: {"step": "awaiting_amount" | "awaiting_receipt", "amount": float | None}}
 deposit_states = {}
 
 
@@ -97,7 +96,6 @@ init_db()
 
 
 def setup_bot_commands():
-    """በቴሌግራም ከታች ያለውን የ Menu ቁልፍ ትዕዛዞች ያዘጋጃል።"""
     commands = [
         types.BotCommand("start", "ቦቱን ያስጀምሩ"),
         types.BotCommand("play", "ቢንጎ ይጫወቱ"),
@@ -113,7 +111,7 @@ def setup_bot_commands():
 
 def extract_receipt_info(text):
     clean = text.strip()
-    ref_match = re.search(r"([A-Z]{2,4}\d{6,14}|FT\d{8,14}|\d{10,16})", clean, re.IGNORECASE)
+    ref_match = re.search(r"\b([A-Z]{2,4}\d{6,14}|FT\d{8,14}|\d{10,16})\b", clean, re.IGNORECASE)
     ref_code = ref_match.group(1).upper() if ref_match else None
 
     amt_match = re.search(r"(?:ETB|ብር|Birr)\s*[:\-]?\s*([0-9]+(?:\.[0-9]{1,2})?)", clean, re.IGNORECASE)
@@ -307,20 +305,13 @@ def api_claim():
 
             for pid in list(room["players"].keys()):
                 try:
-                    bot.send_message(
-                        pid,
-                        (
-                            f"🏆 **BINGO! ጨዋታው አልቋል!** 🏆
-
-"
-                            f"🎉 አሸናፊ፦ **{winner_name}**
-"
-                            f"🎫 አሸናፊ ካርቴላ፦ **#{card_num}**
-"
-                            f"💰 የተሸለመው ገንዘብ፦ **{prize:.2f} ብር**"
-                        ),
-                        parse_mode="Markdown",
+                    winner_msg = (
+                        f"🏆 **BINGO! ጨዋታው አልቋል!** 🏆\n\n"
+                        f"🎉 አሸናፊ፦ **{winner_name}**\n"
+                        f"🎫 አሸናፊ ካርቴላ፦ **#{card_num}**\n"
+                        f"💰 የተሸለመው ገንዘብ፦ **{prize:.2f} ብር**"
                     )
+                    bot.send_message(pid, winner_msg, parse_mode="Markdown")
                 except Exception:
                     pass
 
@@ -339,21 +330,12 @@ def play_inline_markup():
 
 def promo_text():
     return (
-        "🔥 🥇 ዛሬ አንድ ጨዋታ ቦነስ 20 ብር አለ!
-"
-        "ገብተው እድሎን ይሞክሩ! 🎯
-
-"
-        "Beteseb Bingo እየደራ ነው — አሁን ይግቡ! 🚀
-
-"
-        "🎁 አዲስ ተጫዋቾች 20 ብር ቦነስ - በቀጥታ ያገኛሉ
-"
-        "💰 ፈጣን ገቢ እና ወጪ በቴሌብር / CBE
-"
-        "🏆 ብዙዎች እያሸነፉ ነው... ቀጣዩ እርስዎ ሊሆኑ ይችላሉ!
-
-"
+        "🔥 🥇 ዛሬ አንድ ጨዋታ ቦነስ 20 ብር አለ!\n"
+        "ገብተው እድሎን ይሞክሩ! 🎯\n\n"
+        "Beteseb Bingo እየደራ ነው — አሁን ይግቡ! 🚀\n\n"
+        "🎁 አዲስ ተጫዋቾች 20 ብር ቦነስ - በቀጥታ ያገኛሉ\n"
+        "💰 ፈጣን ገቢ እና ወጪ በቴሌብር / CBE\n"
+        "🏆 ብዙዎች እያሸነፉ ነው... ቀጣዩ እርስዎ ሊሆኑ ይችላሉ!\n\n"
         "🚀 ቦነስዎን ይውሰዱ • ይጫወቱ • ያሸንፉ!"
     )
 
@@ -371,8 +353,7 @@ def process_auto_deposit(chat_id, user_id, raw_text, expected_amount=None):
     if not ref_code:
         bot.send_message(
             chat_id,
-            "❌ የደረሰኝ ቁጥር (Reference / Transaction ID) ማግኘት አልተቻለም።
-"
+            "❌ የደረሰኝ ቁጥር (Reference / Transaction ID) ማግኘት አልተቻለም።\n"
             "የቴሌብር ወይም CBE የክፍያ SMS/ደረሰኝ ጽሑፍ በቀጥታ ይላኩ።",
         )
         return
@@ -405,15 +386,10 @@ def process_auto_deposit(chat_id, user_id, raw_text, expected_amount=None):
     bot.send_message(
         chat_id,
         (
-            f"✅ **ክፍያው በራስ-ሰር ተረጋግጧል!**
-
-"
-            f"🏦 መንገድ፦ **{provider}**
-"
-            f"🧾 ኮድ፦ `{ref_code}`
-"
-            f"💵 የተጨመረው፦ **{amount:.2f} ብር**
-"
+            f"✅ **ክፍያው በራስ-ሰር ተረጋግጧል!**\n\n"
+            f"🏦 መንገድ፦ **{provider}**\n"
+            f"🧾 ኮድ፦ `{ref_code}`\n"
+            f"💵 የተጨመረው፦ **{amount:.2f} ብር**\n"
             f"💰 አዲስ ባላንስዎ፦ **{new_bal:.2f} ብር**"
         ),
         parse_mode="Markdown",
@@ -433,8 +409,7 @@ def start(message):
 
     bot.send_message(
         message.chat.id,
-        f"💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር** | 🎟 የካርቴላ ዋጋ፦ **{ENTRY_FEE} ብር**
-"
+        f"💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር** | 🎟 የካርቴላ ዋጋ፦ **{ENTRY_FEE} ብር**\n"
         f"ከታች ያለውን **Menu** ተጠቅመው `/deposit`፣ `/balance` ወይም `/withdraw` ይምረጡ።",
         parse_mode="Markdown",
     )
@@ -450,8 +425,7 @@ def balance_cmd(message):
     user_id = message.from_user.id
     name = message.from_user.first_name
     bal = get_balance(user_id, name)
-    bot.send_message(message.chat.id, f"🆔 የእርስዎ ID፦ `{user_id}`
-💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር**", parse_mode="Markdown")
+    bot.send_message(message.chat.id, f"🆔 የእርስዎ ID፦ `{user_id}`\n💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር**", parse_mode="Markdown")
 
 
 @bot.message_handler(commands=['deposit'])
@@ -465,9 +439,7 @@ def withdraw_cmd(message):
     bal = get_balance(user_id, message.from_user.first_name)
     bot.send_message(
         message.chat.id,
-        f"💸 **ብር ወጪ ለማድረግ፦**
-
-ቀሪ ሂሳብዎ **{bal:.2f} ብር** ነው። የሚፈልጉትን መጠን እና የቴሌብር/ባንክ ቁጥርዎን ለአድሚን ይላኩ።",
+        f"💸 **ብር ወጪ ለማድረግ፦**\n\nቀሪ ሂሳብዎ **{bal:.2f} ብር** ነው። የሚፈልጉትን መጠን እና የቴሌብር/ባንክ ቁጥርዎን ለአድሚን ይላኩ።",
         parse_mode="Markdown",
     )
 
@@ -531,8 +503,7 @@ def text_handler(message):
         bot.send_message(
             message.chat.id,
             (
-                f"💳 **{amount:.2f} ብር** ለማስገባት በቴሌብር ወይም CBE ወደ `{PAYMENT_PHONE}` ይላኩ።
-"
+                f"💳 **{amount:.2f} ብር** ለማስገባት በቴሌብር ወይም CBE ወደ `{PAYMENT_PHONE}` ይላኩ።\n"
                 f"ከዚያ የክፍያ **SMS / Transaction ID** እዚሁ ይላኩ — ቦቱ በራሱ አረጋግጦ ይሞላል።"
             ),
             parse_mode="Markdown",
