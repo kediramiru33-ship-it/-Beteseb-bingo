@@ -257,7 +257,7 @@
     </div>
 
     <div style="display:flex;gap:8px;margin:8px 0 12px;">
-      <button id="autoToggleBtn" onclick="toggleAuto()" style="flex:1;padding:11px;border:0;border-radius:10px;background:#16a34a;color:white;font-weight:800;">ራስ-ሰር ክፈት</button>
+      <button id="autoToggleBtn" onclick="toggleAuto()" style="flex:1;padding:11px;border:0;border-radius:10px;background:#16a34a;color:white;font-weight:800;">AUTO MARK ON</button>
       <button id="voiceToggleBtn" onclick="toggleVoice()" style="flex:1;padding:11px;border:0;border-radius:10px;background:#4f46e5;color:white;font-weight:800;">🔊 ድምፅ ክፈት</button>
     </div>
     <div class="section-title">🎫 ካርቴላ #<span id="myCardNum">-</span></div>
@@ -317,23 +317,45 @@
     function renderBoard() {
       const board = document.getElementById("bingoBoard");
       board.innerHTML = "";
-      if (!state.my_card) return;
+      const cards = state.my_cards || (state.my_card ? [state.my_card] : []);
+      const cardNums = state.my_card_nums || (state.my_card_num ? [state.my_card_num] : []);
+      const marked = new Set(state.marked || []);
       const cols = ["B", "I", "N", "G", "O"];
-      for (let r = 0; r < 5; r++) {
-        for (const c of cols) {
-          const val = state.my_card[c][r];
-          const div = document.createElement("div");
-          div.className = "cell";
-          if (val === "FREE") {
-            div.classList.add("free", "marked");
-            div.innerText = "FREE";
-          } else {
-            div.innerText = val;
-            if (state.called.includes(val)) div.classList.add("marked");
+      cards.forEach((card, cardIndex) => {
+        const heading = document.createElement("div");
+        heading.className = "section-title";
+        heading.style.marginTop = cardIndex ? "18px" : "0";
+        heading.innerText = `🎫 ካርቴላ #${cardNums[cardIndex] || "-"}`;
+        board.appendChild(heading);
+        const header = document.createElement("div");
+        header.className = "bingo-header";
+        header.innerHTML = "<div>B</div><div>I</div><div>N</div><div>G</div><div>O</div>";
+        board.appendChild(header);
+        const grid = document.createElement("div");
+        grid.className = "bingo-board";
+        grid.style.marginTop = "6px";
+        for (let r = 0; r < 5; r++) {
+          for (const c of cols) {
+            const val = card[c][r];
+            const cell = document.createElement("div");
+            cell.className = "cell";
+            if (val === "FREE") {
+              cell.classList.add("free", "marked");
+              cell.innerText = "FREE";
+            } else {
+              cell.innerText = val;
+              if (marked.has(val)) cell.classList.add("marked");
+              if (!state.auto_mark_enabled && (state.called || []).includes(val)) {
+                cell.style.cursor = "pointer";
+                cell.title = "እራስዎ ለመምረጥ ይጫኑ";
+                cell.onclick = () => markNumber(val);
+              }
+            }
+            grid.appendChild(cell);
           }
-          board.appendChild(div);
         }
-      }
+        board.appendChild(grid);
+      });
     }
 
     function render() {
@@ -360,8 +382,8 @@
         document.getElementById("statusText").innerText = "ጨዋታው እየተካሄደ ነው";
         document.getElementById("myCardNum").innerText = (state.my_card_nums || []).join(", #");
         document.getElementById("lastBall").innerText = state.last_drawn_label || "--";
-        document.getElementById("autoToggleBtn").innerText = state.auto_draw_enabled ? "ራስ-ሰር ክፈት" : "ራስ-ሰር አጥፋ";
-        document.getElementById("autoToggleBtn").style.background = state.auto_draw_enabled ? "#16a34a" : "#dc2626";
+        document.getElementById("autoToggleBtn").innerText = state.auto_mark_enabled ? "AUTO MARK: ON" : "AUTO MARK: OFF";
+        document.getElementById("autoToggleBtn").style.background = state.auto_mark_enabled ? "#16a34a" : "#dc2626";
         renderBoard();
 
         const recent = document.getElementById("recentNums");
@@ -399,9 +421,20 @@
 
 
     async function toggleAuto() {
-      const enabled = !(state && state.auto_draw_enabled);
-      const res = await fetch("/api/auto-toggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) });
+      const enabled = !(state && state.auto_mark_enabled);
+      const res = await fetch("/api/auto-toggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user_id: user.id, enabled }) });
       const data = await res.json(); showToast(data.message); fetchState();
+    }
+
+    async function markNumber(number) {
+      const res = await fetch("/api/mark", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: user.id, number })
+      });
+      const data = await res.json();
+      if (!data.ok && data.message) showToast(data.message);
+      fetchState();
     }
 
     function toggleVoice() {

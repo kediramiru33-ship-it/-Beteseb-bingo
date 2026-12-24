@@ -256,6 +256,9 @@ def auto_draw_numbers():
             else:
                 drawn = room["pool"].pop()
                 room["called"].append(drawn)
+                for player in room["players"].values():
+                    if player.get("auto_mark_enabled", True):
+                        player.setdefault("marked", []).append(drawn)
         time.sleep(0.5 if drawn is None else 4)
 
     with room_lock:
@@ -293,6 +296,8 @@ def api_state():
         my_player = room["players"].get(user_id)
         my_card_nums = my_player["card_nums"] if my_player else []
         my_cards = [ALL_CARDS[n] for n in my_card_nums]
+        auto_mark_enabled = my_player.get("auto_mark_enabled", True) if my_player else True
+        marked = my_player.get("marked", []) if my_player else []
         last_drawn = room["called"][-1] if room["called"] else None
         remaining = max(0, int((room.get("countdown_end") or time.time()) - time.time())) if room["status"] == "countdown" else 0
         return jsonify({
@@ -307,18 +312,48 @@ def api_state():
             "last_drawn_label": num_label(last_drawn) if last_drawn else None,
             "last_winner": room["last_winner"],
             "auto_draw_enabled": room.get("auto_draw_enabled", True),
+            "auto_mark_enabled": auto_mark_enabled,
+            "marked": marked,
         })
 
 
 @app.route('/api/auto-toggle', methods=['POST'])
 def api_auto_toggle():
     data = request.get_json(silent=True) or {}
+    user_id = int(data.get("user_id", 0))
     enabled = bool(data.get("enabled"))
     with room_lock:
-        if room["status"] != "playing":
-            return jsonify({"ok": False, "message": "ጨዋታው ሲጀምር ብቻ AUTO መቀየር ይቻላል!"})
-        room["auto_draw_enabled"] = enabled
-    return jsonify({"ok": True, "message": "AUTO ON ተደርጓል።" if enabled else "AUTO OFF ተደርጓል።"})
+        player = room["players"].get(user_id)
+        if not player:
+            return jsonify({"ok": False, "message": "በጨዋታው ውስጥ ካርቴላ አልመረጡም።"})
+        player["auto_mark_enabled"] = enabled
+        if enabled:
+            player["marked"] = list(dict.fromkeys(player.get("marked", []) + room["called"]))
+    return jsonify({"ok": True, "message": "AUTO MARK ON — ቁጥሮች በራስ-ሰር ይመረጣሉ።" if enabled else "AUTO MARK OFF — በእጅ ይምረጡ።"})
+
+
+@app.route('/api/mark', methods=['POST'])
+def api_mark():
+    data = request.get_json(force=True)
+    user_id = int(data.get("user_id", 0))
+    number = int(data.get("number", 0))
+    with room_lock:
+        player = room["players"].get(user_id)
+        if not player or player.get("auto_mark_enabled", True):
+            return jsonify({"ok": False, "message": "AUTO MARK OFF ያድርጉ ከዚያ በእጅ ይምረጡ።"})
+        owned_numbers = set()
+        for card_num in player.get("card_nums", []):
+            card = ALL_CARDS[card_num]
+            for col in ("B", "I", "N", "G", "O"):
+                owned_numbers.update(v for v in card[col] if isinstance(v, int))
+        if number not in owned_numbers or number not in room["called"]:
+            return jsonify({"ok": False, "message": "የወጣ እና በካርቴላዎ ላይ ያለ ቁጥር ብቻ ይምረጡ።"})
+        marked = player.setdefault("marked", [])
+        if number in marked:
+            marked.remove(number)
+        else:
+            marked.append(number)
+    return jsonify({"ok": True})
 
 
 @app.route('/api/pick', methods=['POST'])
@@ -334,7 +369,7 @@ def api_pick():
             return jsonify({"ok": False, "message": "⚠️ ይህ ካርቴላ ተይዟል!"})
         player = room["players"].get(user_id)
         if player is None:
-            player = {"name": name, "card_nums": []}
+            player = {"name": name, "card_nums": [], "auto_mark_enabled": True, "marked": []}
             room["players"][user_id] = player
         if len(player["card_nums"]) >= 3:
             return jsonify({"ok": False, "message": "⚠️ አንድ ሰው ከ3 ካርቴላ በላይ መምረጥ አይችልም!"})
@@ -377,7 +412,7 @@ def api_claim():
     with room_lock:
         if room["status"] != "playing" or user_id not in room["players"]:
             return jsonify({"ok": False, "message": "አሁን አይቻልም"})
-        winning_card = next((n for n in room["players"][user_id]["card_nums"] if check_winner(ALL_CARDS[n], room["called"])), None)
+        winning_card = next((n for n in room["players"][user_id]["card_nums"] if check_winner(ALL_CARDS[n], room["players"][user_id].get("marked", []))), None)
         if winning_card is not None:
             card_num = winning_card
             room["status"] = "waiting"
