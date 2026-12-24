@@ -218,7 +218,7 @@
 <body>
   <div class="topbar">
     <div class="brand">🎯 BETESEB BINGO</div>
-    <div class="wallet-badge" id="balance">0.00 ብር</div>
+    <div class="wallet-badge" id="balance">Play: 0.00 | Main: 0.00 ብር</div>
   </div>
 
   <div class="stats">
@@ -266,7 +266,7 @@
     </div>
     <div class="bingo-board" id="bingoBoard" style="margin-top:6px;"></div>
 
-    <button class="btn-bingo" onclick="claimBingo()">🏆 BINGO! (አሸንፌያለሁ)</button>
+    <div style="text-align:center;color:#86efac;font-weight:800;padding:10px;">🏆 BINGO ሲሞላ ቦቱ በራሱ ያሸንፋል!</div>
     <div class="recent-nums" id="recentNums"></div>
   </div>
 
@@ -359,7 +359,7 @@
     }
 
     function render() {
-      document.getElementById("balance").innerText = `${state.balance.toFixed(2)} ብር`;
+      document.getElementById("balance").innerText = `🎮 Play: ${(state.play_wallet ?? state.balance).toFixed(2)} | 🏦 Main: ${(state.main_wallet ?? 0).toFixed(2)} ብር`;
       document.getElementById("playersCount").innerText = state.players_count;
       document.getElementById("prizePool").innerText = `${state.prize.toFixed(2)} ብር`;
       document.getElementById("calledCount").innerText = `${state.called.length}/75`;
@@ -433,7 +433,7 @@
         body: JSON.stringify({ user_id: user.id, number })
       });
       const data = await res.json();
-      if (!data.ok && data.message) showToast(data.message);
+      if (data.message) showToast(data.message);
       fetchState();
     }
 

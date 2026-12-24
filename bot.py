@@ -38,8 +38,17 @@ def init_db():
     c.execute("""CREATE TABLE IF NOT EXISTS users (
                     user_id INTEGER PRIMARY KEY,
                     name TEXT,
-                    balance REAL DEFAULT 0.0
+                    balance REAL DEFAULT 0.0,
+                    play_wallet REAL DEFAULT 0.0,
+                    main_wallet REAL DEFAULT 0.0
                 )""")
+    # Safe migration for existing installations: old balance becomes Play Wallet.
+    columns = {row[1] for row in c.execute("PRAGMA table_info(users)").fetchall()}
+    if "play_wallet" not in columns:
+        c.execute("ALTER TABLE users ADD COLUMN play_wallet REAL DEFAULT 0.0")
+        c.execute("UPDATE users SET play_wallet = COALESCE(balance, 0.0)")
+    if "main_wallet" not in columns:
+        c.execute("ALTER TABLE users ADD COLUMN main_wallet REAL DEFAULT 0.0")
     c.execute("""CREATE TABLE IF NOT EXISTS used_receipts (
                     ref_code TEXT PRIMARY KEY,
                     user_id INTEGER,
@@ -62,26 +71,47 @@ def init_db():
     conn.close()
 
 
-def get_balance(user_id, name=""):
+def get_wallets(user_id, name=""):
     conn = sqlite3.connect("bingo_wallet.db", check_same_thread=False)
     c = conn.cursor()
-    c.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
+    c.execute("SELECT play_wallet, main_wallet FROM users WHERE user_id = ?", (user_id,))
     row = c.fetchone()
     if row is None:
-        c.execute("INSERT INTO users (user_id, name, balance) VALUES (?, ?, ?)", (user_id, name, 20.0))
+        c.execute(
+            "INSERT INTO users (user_id, name, balance, play_wallet, main_wallet) VALUES (?, ?, 20.0, 20.0, 0.0)",
+            (user_id, name),
+        )
         conn.commit()
-        bal = 20.0
+        result = (20.0, 0.0)
     else:
-        bal = row[0]
+        result = (float(row[0] or 0), float(row[1] or 0))
+        if name:
+            c.execute("UPDATE users SET name = ? WHERE user_id = ?", (name, user_id))
+            conn.commit()
     conn.close()
-    return bal
+    return result
+
+
+def get_balance(user_id, name=""):
+    # Backward-compatible name: balance means playable funds.
+    return get_wallets(user_id, name)[0]
 
 
 def update_balance(user_id, amount):
+    # Deposits, admin top-ups and transfers fund the Play Wallet.
     conn = sqlite3.connect("bingo_wallet.db", check_same_thread=False)
     c = conn.cursor()
-    c.execute("INSERT OR IGNORE INTO users (user_id, name, balance) VALUES (?, ?, 0.0)", (user_id, ""))
-    c.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (amount, user_id))
+    c.execute("INSERT OR IGNORE INTO users (user_id, name, balance, play_wallet, main_wallet) VALUES (?, '', 0.0, 0.0, 0.0)", (user_id,))
+    c.execute("UPDATE users SET play_wallet = play_wallet + ?, balance = play_wallet + ? WHERE user_id = ?", (amount, amount, user_id))
+    conn.commit()
+    conn.close()
+
+
+def update_main_wallet(user_id, amount):
+    conn = sqlite3.connect("bingo_wallet.db", check_same_thread=False)
+    c = conn.cursor()
+    c.execute("INSERT OR IGNORE INTO users (user_id, name, balance, play_wallet, main_wallet) VALUES (?, '', 0.0, 0.0, 0.0)", (user_id,))
+    c.execute("UPDATE users SET main_wallet = main_wallet + ? WHERE user_id = ?", (amount, user_id))
     conn.commit()
     conn.close()
 
@@ -221,6 +251,41 @@ def check_winner(card, called):
     return False
 
 
+def finish_round(winner_id):
+    """Award the first valid winner once. Caller must hold room_lock."""
+    if room["status"] != "playing" or winner_id not in room["players"]:
+        return None
+    winner = room["players"][winner_id]
+    winning_card = next(
+        (n for n in winner["card_nums"] if check_winner(ALL_CARDS[n], winner.get("marked", []))),
+        None,
+    )
+    if winning_card is None:
+        return None
+    room["status"] = "waiting"
+    prize = round(room["pot"] * (1 - HOUSE_CUT), 2)
+    house_profit = round(room["pot"] - prize, 2)
+    update_main_wallet(winner_id, prize)
+    update_main_wallet(ADMIN_ID, house_profit)
+    room["last_winner"] = {"name": winner["name"], "card_num": winning_card, "prize": prize}
+    winner_msg = (
+        f"🏆 **BINGO! ጨዋታው አልቋል!** 🏆\n\n"
+        f"🎉 አሸናፊ፦ **{winner['name']}**\n"
+        f"🎫 አሸናፊ ካርቴላ፦ **#{winning_card}**\n"
+        f"💰 ወደ Main Wallet የተጨመረው፦ **{prize:.2f} ብር**"
+    )
+    for pid in list(room["players"].keys()):
+        try:
+            bot.send_message(pid, winner_msg, parse_mode="Markdown")
+        except Exception:
+            pass
+    room["players"].clear()
+    room["taken_cards"].clear()
+    room["pot"] = 0.0
+    room["countdown_end"] = None
+    return {"winner_id": winner_id, "prize": prize, "card_num": winning_card}
+
+
 def begin_game_after_countdown():
     """Wait 60 seconds after the first card is selected, then start the round."""
     while True:
@@ -259,6 +324,9 @@ def auto_draw_numbers():
                 for player in room["players"].values():
                     if player.get("auto_mark_enabled", True):
                         player.setdefault("marked", []).append(drawn)
+                for winner_id in list(room["players"].keys()):
+                    if finish_round(winner_id):
+                        break
         time.sleep(0.5 if drawn is None else 4)
 
     with room_lock:
@@ -291,7 +359,7 @@ def home():
 def api_state():
     user_id = int(request.args.get("user_id", 0))
     name = request.args.get("name", "")
-    bal = get_balance(user_id, name) if user_id else 0.0
+    play_wallet, main_wallet = get_wallets(user_id, name) if user_id else (0.0, 0.0)
     with room_lock:
         my_player = room["players"].get(user_id)
         my_card_nums = my_player["card_nums"] if my_player else []
@@ -301,7 +369,7 @@ def api_state():
         last_drawn = room["called"][-1] if room["called"] else None
         remaining = max(0, int((room.get("countdown_end") or time.time()) - time.time())) if room["status"] == "countdown" else 0
         return jsonify({
-            "status": room["status"], "balance": bal, "entry_fee": ENTRY_FEE,
+            "status": room["status"], "balance": play_wallet, "play_wallet": play_wallet, "main_wallet": main_wallet, "entry_fee": ENTRY_FEE,
             "players_count": len(room["players"]), "prize": room["pot"] * (1 - HOUSE_CUT),
             "taken_cards": list(room["taken_cards"].keys()),
             "my_card_num": my_card_nums[0] if my_card_nums else None,
@@ -353,6 +421,9 @@ def api_mark():
             marked.remove(number)
         else:
             marked.append(number)
+        result = finish_round(user_id)
+    if result:
+        return jsonify({"ok": True, "bingo": True, "message": f"🏆 BINGO! {result['prize']:.2f} ብር Main Wallet ላይ ተጨምሯል!"})
     return jsonify({"ok": True})
 
 
@@ -419,8 +490,8 @@ def api_claim():
             winner_name = room["players"][user_id]["name"]
             prize = room["pot"] * (1 - HOUSE_CUT)
             house_profit = room["pot"] * HOUSE_CUT
-            update_balance(user_id, prize)
-            update_balance(ADMIN_ID, house_profit)
+            update_main_wallet(user_id, prize)
+            update_main_wallet(ADMIN_ID, house_profit)
             room["last_winner"] = {"name": winner_name, "card_num": card_num, "prize": prize}
 
             for pid in list(room["players"].keys()):
@@ -566,8 +637,8 @@ def handle_deposit_decision(call, decision, deposit_id):
                 conn.commit()
                 bot.answer_callback_query(call.id, "ይህ Transaction ID ቀድሞ ጥቅም ላይ ውሏል።", show_alert=True)
                 return
-            c.execute("INSERT OR IGNORE INTO users (user_id, name, balance) VALUES (?, ?, 0.0)", (user_id, ""))
-            c.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (amount, user_id))
+            c.execute("INSERT OR IGNORE INTO users (user_id, name, balance, play_wallet, main_wallet) VALUES (?, ?, 0.0, 0.0, 0.0)", (user_id, ""))
+            c.execute("UPDATE users SET play_wallet = play_wallet + ?, balance = balance + ? WHERE user_id = ?", (amount, amount, user_id))
             c.execute(
                 "INSERT INTO used_receipts (ref_code, user_id, amount, provider, verified_at) VALUES (?, ?, ?, ?, datetime('now'))",
                 (ref_code, user_id, amount, provider),
@@ -588,7 +659,7 @@ def handle_deposit_decision(call, decision, deposit_id):
             new_bal = get_balance(user_id)
             bot.send_message(
                 user_id,
-                f"✅ ክፍያዎ በAdmin ተፈቅዷል።\n💵 የተጨመረው: {amount:.2f} ብር\n💰 አዲስ ባላንስ: {new_bal:.2f} ብር",
+                f"✅ ክፍያዎ በAdmin ተፈቅዷል።\n💵 ወደ Play Wallet የተጨመረው: {amount:.2f} ብር\n🎮 Play Wallet ቀሪ: {new_bal:.2f} ብር",
             )
             bot.answer_callback_query(call.id, "ክፍያው ተፈቅዷል።")
             bot.edit_message_text(
@@ -629,11 +700,12 @@ def main_inline_markup():
 def start(message):
     user_id = message.from_user.id
     name = message.from_user.first_name or "Player"
-    bal = get_balance(user_id, name)
+    play_bal, main_bal = get_wallets(user_id, name)
 
     text = (
         f"👋 Welcome back to **Beteseb Bingo**!\n"
-        f"💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር** | 🎟 የካርቴላ ዋጋ፦ **{ENTRY_FEE} ብር**\n"
+        f"🎮 Play Wallet፦ **{play_bal:.2f} ብር** | 🏦 Main Wallet፦ **{main_bal:.2f} ብር**\n"
+        f"🎟 የካርቴላ ዋጋ፦ **{ENTRY_FEE} ብር**\n"
         f"ከታች ያሉትን ቁልፎች ወይም **Menu** ተጠቅመው ይምረጡ።"
     )
     if PROMO_IMAGE:
@@ -651,8 +723,8 @@ def play_cmd(message):
 def balance_cmd(message):
     user_id = message.from_user.id
     name = message.from_user.first_name
-    bal = get_balance(user_id, name)
-    bot.send_message(message.chat.id, f"🆔 የእርስዎ ID፦ `{user_id}`\n💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር**", parse_mode="Markdown")
+    play_bal, main_bal = get_wallets(user_id, name)
+    bot.send_message(message.chat.id, f"🆔 የእርስዎ ID፦ `{user_id}`\n🎮 Play Wallet፦ **{play_bal:.2f} ብር**\n🏦 Main Wallet፦ **{main_bal:.2f} ብር**", parse_mode="Markdown")
 
 
 @bot.message_handler(commands=['deposit'])
@@ -663,10 +735,10 @@ def deposit_cmd(message):
 @bot.message_handler(commands=['withdraw'])
 def withdraw_cmd(message):
     user_id = message.from_user.id
-    bal = get_balance(user_id, message.from_user.first_name)
+    _play_bal, bal = get_wallets(user_id, message.from_user.first_name)
     bot.send_message(
         message.chat.id,
-        f"💸 **ብር ወጪ ለማድረግ፦**\n\nቀሪ ሂሳብዎ **{bal:.2f} ብር** ነው። የሚፈልጉትን መጠን እና የቴሌብር/ባንክ ቁጥርዎን ለአድሚን ይላኩ።",
+        f"💸 **ብር ወጪ ለማድረግ፦**\n\nMain Wallet ቀሪ ሂሳብዎ **{bal:.2f} ብር** ነው። የሚፈልጉትን መጠን እና የቴሌብር/ባንክ ቁጥርዎን ለአድሚን ይላኩ።",
         parse_mode="Markdown",
     )
 
@@ -713,10 +785,10 @@ transfer_states = {}
 def register_cmd(message):
     user_id = message.from_user.id
     name = message.from_user.first_name or "Player"
-    bal = get_balance(user_id, name)
+    play_bal, main_bal = get_wallets(user_id, name)
     bot.send_message(
         message.chat.id,
-        f"✅ አካውንትዎ ተመዝግቧል።\n🆔 ID: `{user_id}`\n💵 ቀሪ ሂሳብ፦ **{bal:.2f} ብር**",
+        f"✅ አካውንትዎ ተመዝግቧል።\n🆔 ID: `{user_id}`\n🎮 Play Wallet፦ **{play_bal:.2f} ብር**\n🏦 Main Wallet፦ **{main_bal:.2f} ብር**",
         parse_mode="Markdown",
     )
 
@@ -729,7 +801,7 @@ def instruction_cmd(message):
             "📖 **የቢንጎ አጫወት መመሪያ፦**\n"
             "1. **Play 🎮** በመጫን ከ 1–400 ካርቴላ ይምረጡ።\n"
             "2. ጨዋታው ሲጀምር የሚወጡትን ቁጥሮች ይከታተሉ።\n"
-            "3. መስመር (Row, Column ወይም Diagonal) ሲሞላ **BINGO!** ይጫኑ።"
+            "3. መስመር (Row, Column ወይም Diagonal) ሲሞላ ቦቱ በራሱ **BINGO!** ይላል።"
         ),
         parse_mode="Markdown",
     )
@@ -794,15 +866,15 @@ def callback_handler(call):
 
     first_name = call.from_user.first_name or "Player"
     if data == "menu_balance":
-        bal = get_balance(user_id, first_name)
-        bot.send_message(chat_id, f"🆔 የእርስዎ ID፦ `{user_id}`\n💵 ቀሪ ሂሳብዎ፦ **{bal:.2f} ብር**", parse_mode="Markdown")
+        play_bal, main_bal = get_wallets(user_id, first_name)
+        bot.send_message(chat_id, f"🆔 የእርስዎ ID፦ `{user_id}`\n🎮 Play Wallet፦ **{play_bal:.2f} ብር**\n🏦 Main Wallet፦ **{main_bal:.2f} ብር**", parse_mode="Markdown")
     elif data == "menu_deposit":
         send_deposit_prompt(chat_id, user_id)
     elif data == "menu_withdraw":
-        bal = get_balance(user_id, first_name)
+        _play_bal, bal = get_wallets(user_id, first_name)
         bot.send_message(
             chat_id,
-            f"💸 **ብር ወጪ ለማድረግ፦**\n\nቀሪ ሂሳብዎ **{bal:.2f} ብር** ነው። የሚፈልጉትን መጠን እና የቴሌብር/ባንክ ቁጥርዎን ለአድሚን ይላኩ።",
+            f"💸 **ብር ወጪ ለማድረግ፦**\n\nMain Wallet ቀሪ ሂሳብዎ **{bal:.2f} ብር** ነው። የሚፈልጉትን መጠን እና የቴሌብር/ባንክ ቁጥርዎን ለአድሚን ይላኩ።",
             parse_mode="Markdown",
         )
     elif data == "menu_support":
@@ -814,7 +886,7 @@ def callback_handler(call):
                 "📖 **የቢንጎ አጫወት መመሪያ፦**\n"
                 "1. **Play 🎮** በመጫን ከ 1–400 ካርቴላ ይምረጡ።\n"
                 "2. ጨዋታው ሲጀምር የሚወጡትን ቁጥሮች ይከታተሉ።\n"
-                "3. መስመር (Row, Column ወይም Diagonal) ሲሞላ **BINGO!** ይጫኑ።"
+                "3. መስመር (Row, Column ወይም Diagonal) ሲሞላ ቦቱ በራሱ **BINGO!** ይላል።"
             ),
             parse_mode="Markdown",
         )
