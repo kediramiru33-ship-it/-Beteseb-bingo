@@ -18,21 +18,23 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       background: rgba(255,255,255,0.08);
       border: 1px solid rgba(255,255,255,0.12);
       border-radius: 14px;
       padding: 10px 14px;
       margin-bottom: 12px;
     }
-    .brand { font-weight: 800; font-size: 17px; color: #facc15; letter-spacing: 0.3px; }
+    .brand { font-weight: 800; font-size: 16px; color: #facc15; white-space: nowrap; }
     .wallet-badge {
       background: rgba(34,197,94,0.18);
       border: 1px solid rgba(34,197,94,0.4);
       color: #86efac;
-      padding: 5px 11px;
+      padding: 5px 10px;
       border-radius: 999px;
       font-weight: 700;
-      font-size: 13px;
+      font-size: 12px;
+      text-align: right;
     }
     .stats {
       display: grid;
@@ -80,16 +82,6 @@
     }
     .pick-btn.taken { background: rgba(239,68,68,0.22); color: #fca5a5; border-color: rgba(239,68,68,0.4); }
     .pick-btn.mine { background: #22c55e; color: #052e16; border-color: #4ade80; }
-    .pager { display: flex; gap: 8px; margin-bottom: 10px; }
-    .pager button {
-      flex: 1;
-      padding: 8px;
-      border-radius: 10px;
-      border: 1px solid rgba(255,255,255,0.15);
-      background: rgba(255,255,255,0.08);
-      color: #fff;
-      font-weight: 600;
-    }
     .called-banner {
       display: flex;
       align-items: center;
@@ -163,31 +155,6 @@
       font-size: 11px;
       font-weight: 700;
     }
-    .btn-primary {
-      width: 100%;
-      padding: 13px;
-      border: none;
-      border-radius: 12px;
-      font-size: 15px;
-      font-weight: 800;
-      cursor: pointer;
-      background: linear-gradient(135deg, #facc15, #f59e0b);
-      color: #111827;
-      margin-top: 8px;
-    }
-    .btn-bingo {
-      width: 100%;
-      padding: 15px;
-      border: none;
-      border-radius: 14px;
-      font-size: 18px;
-      font-weight: 900;
-      cursor: pointer;
-      background: linear-gradient(135deg, #22c55e, #15803d);
-      color: #fff;
-      margin-top: 12px;
-      box-shadow: 0 6px 18px rgba(34,197,94,0.35);
-    }
     .toast {
       position: fixed;
       bottom: 16px;
@@ -243,7 +210,6 @@
     <div id="selectedCards" style="margin-bottom:10px;color:#86efac;font-weight:700;">የመረጧቸው፦ 0/3</div>
     <div id="countdownText" style="margin-bottom:10px;color:#facc15;font-weight:800;"></div>
     <div class="card-grid-pick" id="pickGrid"></div>
-
   </div>
 
   <div class="panel" id="gamePanel" style="display:none;">
@@ -256,14 +222,11 @@
     </div>
 
     <div style="display:flex;gap:8px;margin:8px 0 12px;">
-      <button id="autoToggleBtn" onclick="toggleAuto()" style="flex:1;padding:11px;border:0;border-radius:10px;background:#16a34a;color:white;font-weight:800;">AUTO MARK ON</button>
-      <button id="voiceToggleBtn" onclick="toggleVoice()" style="flex:1;padding:11px;border:0;border-radius:10px;background:#4f46e5;color:white;font-weight:800;">🔊 ድምፅ ክፈት</button>
+      <button id="autoToggleBtn" onclick="toggleAuto()" style="flex:1;padding:11px;border:0;border-radius:10px;background:#16a34a;color:white;font-weight:800;">AUTO MARK: ON</button>
+      <button id="voiceToggleBtn" onclick="toggleVoice()" style="flex:1;padding:11px;border:0;border-radius:10px;background:#4f46e5;color:white;font-weight:800;">🔇 ድምፅ ክፈት</button>
     </div>
-    <div class="section-title">🎫 ካርቴላ #<span id="myCardNum">-</span></div>
-    <div class="bingo-header">
-      <div>B</div><div>I</div><div>N</div><div>G</div><div>O</div>
-    </div>
-    <div class="bingo-board" id="bingoBoard" style="margin-top:6px;"></div>
+
+    <div id="boardsContainer"></div>
 
     <div style="text-align:center;color:#86efac;font-weight:800;padding:10px;">🏆 BINGO ሲሞላ ቦቱ በራሱ ያሸንፋል!</div>
     <div class="recent-nums" id="recentNums"></div>
@@ -272,14 +235,18 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const tg = window.Telegram.WebApp;
-    tg.ready();
-    tg.expand();
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
 
-    const user = (tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user : { id: 7211055290, first_name: "Player" };
+    const user = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user : { id: 7211055290, first_name: "Player" };
     let state = null;
     let voiceEnabled = false;
     let lastSpokenNumber = null;
+    let toastTimer = null;
+
     if (window.speechSynthesis) {
       speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
       speechSynthesis.getVoices();
@@ -289,14 +256,18 @@
       const t = document.getElementById("toast");
       t.innerText = msg;
       t.style.display = "block";
-      setTimeout(() => { t.style.display = "none"; }, 2600);
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { t.style.display = "none"; }, 2600);
     }
 
     async function fetchState() {
-      const res = await fetch(`/api/state?user_id=${user.id}&name=${encodeURIComponent(user.first_name || "Player")}`);
-      state = await res.json();
-      render();
-      speakNewNumbers(state.called || []);
+      try {
+        const res = await fetch(`/api/state?user_id=${user.id}&name=${encodeURIComponent(user.first_name || "Player")}`);
+        if (!res.ok) return;
+        state = await res.json();
+        render();
+        speakNewNumbers(state.called || []);
+      } catch (_) {}
     }
 
     function renderPickGrid() {
@@ -317,23 +288,26 @@
       }
     }
 
-    function renderBoard() {
-      const board = document.getElementById("bingoBoard");
-      board.innerHTML = "";
+    function renderBoards() {
+      const container = document.getElementById("boardsContainer");
+      container.innerHTML = "";
       const cards = state.my_cards || (state.my_card ? [state.my_card] : []);
       const cardNums = state.my_card_nums || (state.my_card_num ? [state.my_card_num] : []);
       const marked = new Set(state.marked || []);
       const cols = ["B", "I", "N", "G", "O"];
+
       cards.forEach((card, cardIndex) => {
         const heading = document.createElement("div");
         heading.className = "section-title";
         heading.style.marginTop = cardIndex ? "18px" : "0";
         heading.innerText = `🎫 ካርቴላ #${cardNums[cardIndex] || "-"}`;
-        board.appendChild(heading);
+        container.appendChild(heading);
+
         const header = document.createElement("div");
         header.className = "bingo-header";
         header.innerHTML = "<div>B</div><div>I</div><div>N</div><div>G</div><div>O</div>";
-        board.appendChild(header);
+        container.appendChild(header);
+
         const grid = document.createElement("div");
         grid.className = "bingo-board";
         grid.style.marginTop = "6px";
@@ -350,22 +324,21 @@
               if (marked.has(val)) cell.classList.add("marked");
               if (!state.auto_mark_enabled && (state.called || []).includes(val)) {
                 cell.style.cursor = "pointer";
-                cell.title = "እራስዎ ለመምረጥ ይጫኑ";
                 cell.onclick = () => markNumber(val);
               }
             }
             grid.appendChild(cell);
           }
         }
-        board.appendChild(grid);
+        container.appendChild(grid);
       });
     }
 
     function render() {
-      document.getElementById("balance").innerText = `🎮 Play: ${(state.play_wallet ?? state.balance).toFixed(2)} | 🏦 Main: ${(state.main_wallet ?? 0).toFixed(2)} ብር`;
+      document.getElementById("balance").innerText = `Play: ${(state.play_wallet ?? state.balance).toFixed(2)} | Main: ${(state.main_wallet ?? 0).toFixed(2)} ብር`;
       document.getElementById("playersCount").innerText = state.players_count;
-      document.getElementById("prizePool").innerText = `${state.prize.toFixed(2)} ብር`;
-      document.getElementById("calledCount").innerText = `${state.called.length}/75`;
+      document.getElementById("prizePool").innerText = `${Number(state.prize || 0).toFixed(2)} ብር`;
+      document.getElementById("calledCount").innerText = `${(state.called || []).length}/75`;
       document.getElementById("entryFee").innerText = state.entry_fee;
       document.getElementById("selectedCards").innerText = `የመረጧቸው፦ ${(state.my_card_nums || []).length}/3`;
       document.getElementById("countdownText").innerText = state.status === "countdown" ? `⏳ ጨዋታው በ ${state.countdown_remaining} ሰከንድ ውስጥ ይጀምራል` : "";
@@ -373,32 +346,29 @@
       const wb = document.getElementById("winnerBox");
       if (state.last_winner) {
         wb.style.display = "block";
-        wb.innerHTML = `🎉 <b>${state.last_winner.name}</b> በካርቴላ <b>#${state.last_winner.card_num}</b> <b>${state.last_winner.prize.toFixed(2)} ብር</b> አሸንፏል!`;
+        wb.innerHTML = `🎉 <b>${state.last_winner.name}</b> በካርቴላ <b>#${state.last_winner.card_num}</b> <b>${Number(state.last_winner.prize).toFixed(2)} ብር</b> አሸንፏል!`;
       } else {
         wb.style.display = "none";
       }
 
-      if (state.status === "playing" && state.my_card) {
+      const hasCards = Boolean((state.my_cards && state.my_cards.length) || state.my_card);
+      if (state.status === "playing" && hasCards) {
         document.getElementById("pickPanel").style.display = "none";
         document.getElementById("gamePanel").style.display = "block";
-        document.getElementById("myCardNum").innerText = state.my_card_num;
         document.getElementById("statusText").innerText = "ጨዋታው እየተካሄደ ነው";
-        document.getElementById("myCardNum").innerText = (state.my_card_nums || []).join(", #");
         document.getElementById("lastBall").innerText = state.last_drawn_label || "--";
         document.getElementById("autoToggleBtn").innerText = state.auto_mark_enabled ? "AUTO MARK: ON" : "AUTO MARK: OFF";
         document.getElementById("autoToggleBtn").style.background = state.auto_mark_enabled ? "#16a34a" : "#dc2626";
-        renderBoard();
-
+        renderBoards();
         const recent = document.getElementById("recentNums");
-        recent.innerHTML = state.called.slice(-10).reverse().map(x => `<span class="mini-ball">${x}</span>`).join("");
+        recent.innerHTML = (state.called || []).slice(-10).reverse().map(x => `<span class="mini-ball">${x}</span>`).join("");
       } else {
         document.getElementById("pickPanel").style.display = "block";
-        document.getElementById("gamePanel").style.display = state.my_card ? "block" : "none";
-        if (state.my_card) {
-          document.getElementById("myCardNum").innerText = (state.my_card_nums || []).join(", #");
+        document.getElementById("gamePanel").style.display = hasCards ? "block" : "none";
+        if (hasCards) {
           document.getElementById("statusText").innerText = "ጨዋታ እስኪጀመር ይጠብቁ...";
           document.getElementById("lastBall").innerText = "--";
-          renderBoard();
+          renderBoards();
         }
         renderPickGrid();
       }
@@ -411,14 +381,20 @@
         body: JSON.stringify({ user_id: user.id, name: user.first_name || "Player", card_num: cardNum })
       });
       const data = await res.json();
-      showToast(data.message);
+      if (data.message) showToast(data.message);
       fetchState();
     }
 
     async function toggleAuto() {
       const enabled = !(state && state.auto_mark_enabled);
-      const res = await fetch("/api/auto-toggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user_id: user.id, enabled }) });
-      const data = await res.json(); showToast(data.message); fetchState();
+      const res = await fetch("/api/auto-toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: user.id, enabled })
+      });
+      const data = await res.json();
+      if (data.message) showToast(data.message);
+      fetchState();
     }
 
     async function markNumber(number) {
@@ -440,12 +416,11 @@
       voiceEnabled = !voiceEnabled;
       const btn = document.getElementById("voiceToggleBtn");
       btn.innerText = voiceEnabled ? "🔊 ድምፅ አጥፋ" : "🔇 ድምፅ ክፈት";
-      btn.style.background = voiceEnabled ? "#16a34a" : "#64748b";
+      btn.style.background = voiceEnabled ? "#16a34a" : "#4f46e5";
       if (!voiceEnabled) {
         speechSynthesis.cancel();
         return;
       }
-      // User tap unlocks speech playback in many Android/Telegram WebViews.
       speechSynthesis.cancel();
       const test = new SpeechSynthesisUtterance("አንድ ሁለት ሶስት");
       test.lang = "am-ET";
@@ -453,8 +428,6 @@
       const voices = speechSynthesis.getVoices();
       const amharicVoice = voices.find(v => /^am([_-]|$)/i.test(v.lang));
       if (amharicVoice) test.voice = amharicVoice;
-      test.onerror = () => showToast("⚠️ የድምፅ ችግር አለ፤ የስልክ TTS ቅንብርን ያረጋግጡ።");
-      test.onstart = () => showToast(amharicVoice ? "✅ ድምፅ ተከፍቷል" : "🔊 ድምፅ ተከፍቷል፤ የአማርኛ ድምፅ ካልተጫነ አጠራሩ ሊለያይ ይችላል።");
       speechSynthesis.speak(test);
     }
 
@@ -490,8 +463,7 @@
         lastSpokenNumber = latest;
         return;
       }
-      const fresh = numbers.slice(oldIndex + 1);
-      fresh.forEach(n => {
+      numbers.slice(oldIndex + 1).forEach(n => {
         const utterance = new SpeechSynthesisUtterance(numberToAmharic(Number(n)));
         utterance.lang = "am-ET";
         utterance.rate = 0.82;
@@ -501,17 +473,6 @@
         speechSynthesis.speak(utterance);
       });
       lastSpokenNumber = latest;
-    }
-
-    async function claimBingo() {
-      const res = await fetch("/api/claim", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ user_id: user.id })
-      });
-      const data = await res.json();
-      showToast(data.message);
-      fetchState();
     }
 
     fetchState();
