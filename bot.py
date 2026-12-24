@@ -47,6 +47,17 @@ def init_db():
                     provider TEXT,
                     verified_at TEXT
                 )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS pending_deposits (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ref_code TEXT UNIQUE,
+                    user_id INTEGER NOT NULL,
+                    amount REAL NOT NULL,
+                    provider TEXT,
+                    raw_text TEXT,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    created_at TEXT DEFAULT (datetime('now')),
+                    decided_at TEXT
+                )""")
     conn.commit()
     conn.close()
 
@@ -189,6 +200,8 @@ room = {
     "called": [],
     "pool": [],
     "last_winner": None,
+    "countdown_end": None,
+    "auto_draw_enabled": True,
 }
 
 
@@ -208,20 +221,48 @@ def check_winner(card, called):
     return False
 
 
+def begin_game_after_countdown():
+    """Wait 60 seconds after the first card is selected, then start the round."""
+    while True:
+        with room_lock:
+            if room["status"] != "countdown":
+                return
+            remaining = (room.get("countdown_end") or time.time()) - time.time()
+            if remaining <= 0:
+                if not room["players"]:
+                    room["status"] = "waiting"
+                    room["countdown_end"] = None
+                    return
+                room["status"] = "playing"
+                room["countdown_end"] = None
+                room["called"] = []
+                room["pool"] = list(range(1, 76))
+                room["last_winner"] = None
+                random.shuffle(room["pool"])
+                threading.Thread(target=auto_draw_numbers, daemon=True).start()
+                return
+        time.sleep(min(1, max(0.1, remaining)))
+
+
 def auto_draw_numbers():
     while True:
         with room_lock:
-            if room["status"] != "playing" or not room["pool"]:
+            if room["status"] != "playing":
                 break
-            drawn = room["pool"].pop()
-            room["called"].append(drawn)
-        time.sleep(4)
+            if not room.get("auto_draw_enabled", True):
+                drawn = None
+            elif not room["pool"]:
+                break
+            else:
+                drawn = room["pool"].pop()
+                room["called"].append(drawn)
+        time.sleep(0.5 if drawn is None else 4)
 
     with room_lock:
         if room["status"] == "playing":
             room["status"] = "waiting"
             for pid in list(room["players"].keys()):
-                update_balance(pid, ENTRY_FEE)
+                update_balance(pid, ENTRY_FEE * len(room["players"][pid].get("card_nums", [])))
                 try:
                     bot.send_message(pid, f"⚠️ ያለ አሸናፊ ስላለቀ የመመዝገቢያ {ENTRY_FEE} ብርዎ ተመልሶልዎታል።")
                 except Exception:
@@ -229,6 +270,7 @@ def auto_draw_numbers():
             room["players"].clear()
             room["taken_cards"].clear()
             room["pot"] = 0.0
+            room["countdown_end"] = None
 
 
 @app.route('/')
@@ -247,26 +289,36 @@ def api_state():
     user_id = int(request.args.get("user_id", 0))
     name = request.args.get("name", "")
     bal = get_balance(user_id, name) if user_id else 0.0
-
     with room_lock:
         my_player = room["players"].get(user_id)
-        my_card_num = my_player["card_num"] if my_player else None
-        my_card = ALL_CARDS[my_card_num] if my_card_num else None
+        my_card_nums = my_player["card_nums"] if my_player else []
+        my_cards = [ALL_CARDS[n] for n in my_card_nums]
         last_drawn = room["called"][-1] if room["called"] else None
+        remaining = max(0, int((room.get("countdown_end") or time.time()) - time.time())) if room["status"] == "countdown" else 0
         return jsonify({
-            "status": room["status"],
-            "balance": bal,
-            "entry_fee": ENTRY_FEE,
-            "players_count": len(room["players"]),
-            "prize": room["pot"] * (1 - HOUSE_CUT),
+            "status": room["status"], "balance": bal, "entry_fee": ENTRY_FEE,
+            "players_count": len(room["players"]), "prize": room["pot"] * (1 - HOUSE_CUT),
             "taken_cards": list(room["taken_cards"].keys()),
-            "my_card_num": my_card_num,
-            "my_card": my_card,
-            "called": room["called"],
-            "called_labels": [num_label(n) for n in room["called"]],
+            "my_card_num": my_card_nums[0] if my_card_nums else None,
+            "my_card": my_cards[0] if my_cards else None,
+            "my_card_nums": my_card_nums, "my_cards": my_cards,
+            "countdown_remaining": remaining,
+            "called": room["called"], "called_labels": [num_label(n) for n in room["called"]],
             "last_drawn_label": num_label(last_drawn) if last_drawn else None,
             "last_winner": room["last_winner"],
+            "auto_draw_enabled": room.get("auto_draw_enabled", True),
         })
+
+
+@app.route('/api/auto-toggle', methods=['POST'])
+def api_auto_toggle():
+    data = request.get_json(silent=True) or {}
+    enabled = bool(data.get("enabled"))
+    with room_lock:
+        if room["status"] != "playing":
+            return jsonify({"ok": False, "message": "ጨዋታው ሲጀምር ብቻ AUTO መቀየር ይቻላል!"})
+        room["auto_draw_enabled"] = enabled
+    return jsonify({"ok": True, "message": "AUTO ON ተደርጓል።" if enabled else "AUTO OFF ተደርጓል።"})
 
 
 @app.route('/api/pick', methods=['POST'])
@@ -275,26 +327,31 @@ def api_pick():
     user_id = int(data["user_id"])
     name = data.get("name", "Player")
     card_num = int(data["card_num"])
-
     with room_lock:
         if room["status"] == "playing":
             return jsonify({"ok": False, "message": "⏳ ጨዋታው ተጀምሯል!"})
         if card_num < 1 or card_num > 400 or card_num in room["taken_cards"]:
             return jsonify({"ok": False, "message": "⚠️ ይህ ካርቴላ ተይዟል!"})
-
-        if user_id not in room["players"]:
-            bal = get_balance(user_id, name)
-            if bal < ENTRY_FEE:
-                return jsonify({"ok": False, "message": f"❌ በቂ ባላንስ የለዎትም! ({ENTRY_FEE} ብር ያስፈልጋል)"})
-            update_balance(user_id, -ENTRY_FEE)
-            room["pot"] += ENTRY_FEE
-        else:
-            old_card = room["players"][user_id]["card_num"]
-            del room["taken_cards"][old_card]
-
+        player = room["players"].get(user_id)
+        if player is None:
+            player = {"name": name, "card_nums": []}
+            room["players"][user_id] = player
+        if len(player["card_nums"]) >= 3:
+            return jsonify({"ok": False, "message": "⚠️ አንድ ሰው ከ3 ካርቴላ በላይ መምረጥ አይችልም!"})
+        bal = get_balance(user_id, name)
+        if bal < ENTRY_FEE:
+            if not player["card_nums"]:
+                room["players"].pop(user_id, None)
+            return jsonify({"ok": False, "message": f"❌ በቂ ባላንስ የለዎትም! ({ENTRY_FEE} ብር ያስፈልጋል)"})
+        update_balance(user_id, -ENTRY_FEE)
+        room["pot"] += ENTRY_FEE
+        player["card_nums"].append(card_num)
         room["taken_cards"][card_num] = user_id
-        room["players"][user_id] = {"name": name, "card_num": card_num}
-        return jsonify({"ok": True, "message": f"✅ ካርቴላ #{card_num} ተመዝግቧል!"})
+        if room["status"] == "waiting":
+            room["status"] = "countdown"
+            room["countdown_end"] = time.time() + 60
+            threading.Thread(target=begin_game_after_countdown, daemon=True).start()
+        return jsonify({"ok": True, "message": f"✅ ካርቴላ #{card_num} ተመዝግቧል! ({len(player['card_nums'])}/3)"})
 
 
 @app.route('/api/start', methods=['POST'])
@@ -302,15 +359,14 @@ def api_start():
     with room_lock:
         if room["status"] == "playing":
             return jsonify({"ok": False, "message": "ጨዋታው ቀድሞ ተጀምሯል!"})
-        if len(room["players"]) < 1:
-            return jsonify({"ok": False, "message": "⚠️ መጀመሪያ ካርቴላ (1–100) ይምረጡ!"})
-        room["status"] = "playing"
-        room["called"] = []
-        room["pool"] = list(range(1, 76))
-        room["last_winner"] = None
-        random.shuffle(room["pool"])
-        threading.Thread(target=auto_draw_numbers, daemon=True).start()
-        return jsonify({"ok": True, "message": "🚀 ጨዋታው ተጀምሯል!"})
+        if not room["players"]:
+            return jsonify({"ok": False, "message": "⚠️ መጀመሪያ ካርቴላ ይምረጡ!"})
+        if room["status"] == "countdown":
+            return jsonify({"ok": True, "message": "⏳ የ1 ደቂቃ ቆጠራው ተጀምሯል።"})
+        room["status"] = "countdown"
+        room["countdown_end"] = time.time() + 60
+        threading.Thread(target=begin_game_after_countdown, daemon=True).start()
+        return jsonify({"ok": True, "message": "⏳ የ1 ደቂቃ ቆጠራው ተጀምሯል።"})
 
 
 @app.route('/api/claim', methods=['POST'])
@@ -321,8 +377,9 @@ def api_claim():
     with room_lock:
         if room["status"] != "playing" or user_id not in room["players"]:
             return jsonify({"ok": False, "message": "አሁን አይቻልም"})
-        card_num = room["players"][user_id]["card_num"]
-        if check_winner(ALL_CARDS[card_num], room["called"]):
+        winning_card = next((n for n in room["players"][user_id]["card_nums"] if check_winner(ALL_CARDS[n], room["called"])), None)
+        if winning_card is not None:
+            card_num = winning_card
             room["status"] = "waiting"
             winner_name = room["players"][user_id]["name"]
             prize = room["pot"] * (1 - HOUSE_CUT)
@@ -346,6 +403,7 @@ def api_claim():
             room["players"].clear()
             room["taken_cards"].clear()
             room["pot"] = 0.0
+            room["countdown_end"] = None
             return jsonify({"ok": True, "message": f"🏆 BINGO! {prize:.2f} ብር አሸንፈዋል!"})
         return jsonify({"ok": False, "message": "❌ ገና አልሞላም!"})
 
@@ -374,6 +432,7 @@ def send_deposit_prompt(chat_id, user_id):
 
 
 def process_auto_deposit(chat_id, user_id, raw_text, expected_amount=None):
+    """Submit a deposit for admin review. Balance is never credited automatically."""
     ref_code, amount, provider = extract_receipt_info(raw_text)
     if amount is None and expected_amount is not None:
         amount = expected_amount
@@ -386,42 +445,130 @@ def process_auto_deposit(chat_id, user_id, raw_text, expected_amount=None):
         )
         return
 
-    if is_receipt_used(ref_code):
-        bot.send_message(chat_id, f"⚠️ ይህ ደረሰኝ (`{ref_code}`) ቀድሞ ጥቅም ላይ ውሏል።", parse_mode="Markdown")
-        return
-
-    if RECEIPT_VERIFY_URL:
-        try:
-            ext_result = verify_receipt_external(ref_code, raw_text)
-        except Exception as e:
-            bot.send_message(chat_id, f"⚠️ የደረሰኝ ማረጋገጫ ሰርቨር ጊዜያዊ ችግር አጋጥሞታል ({e})።")
-            return
-        if not ext_result or not ext_result.get("valid"):
-            bot.send_message(chat_id, f"❌ ደረሰኙ (`{ref_code}`) ትክክለኛ መሆኑ አልተረጋገጠም።")
-            return
-        amount = float(ext_result.get("amount", amount or 0))
-        provider = ext_result.get("provider", provider)
-
     if amount is None or amount < MIN_DEPOSIT:
         bot.send_message(chat_id, f"❌ ትንሹ የማስገቢያ መጠን {MIN_DEPOSIT} ብር ነው።")
         return
 
-    record_receipt(ref_code, user_id, amount, provider)
-    update_balance(user_id, amount)
-    new_bal = get_balance(user_id)
-    deposit_states.pop(user_id, None)
+    if is_receipt_used(ref_code):
+        bot.send_message(chat_id, f"⚠️ ይህ ደረሰኝ (`{ref_code}`) ቀድሞ ጥቅም ላይ ውሏል።", parse_mode="Markdown")
+        return
 
+    conn = sqlite3.connect("bingo_wallet.db", timeout=15)
+    try:
+        c = conn.cursor()
+        c.execute(
+            "INSERT INTO pending_deposits (ref_code, user_id, amount, provider, raw_text) VALUES (?, ?, ?, ?, ?)",
+            (ref_code, user_id, amount, provider, raw_text[:3000]),
+        )
+        deposit_id = c.lastrowid
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        bot.send_message(chat_id, "⚠️ ይህ Transaction ID አስቀድሞ ተልኳል፤ አድሚኑ እንዲያረጋግጥ ይጠብቁ።")
+        return
+    finally:
+        conn.close()
+
+    markup = types.InlineKeyboardMarkup(row_width=2)
+    markup.add(
+        types.InlineKeyboardButton("Approve ✅", callback_data=f"deposit_approve:{deposit_id}"),
+        types.InlineKeyboardButton("Reject ❌", callback_data=f"deposit_reject:{deposit_id}"),
+    )
+    admin_text = (
+        "💳 አዲስ የባላንስ ማስገቢያ ጥያቄ\n\n"
+        f"🆔 Deposit ID: {deposit_id}\n"
+        f"👤 User ID: {user_id}\n"
+        f"💵 Amount: {amount:.2f} ብር\n"
+        f"🏦 Provider: {provider}\n"
+        f"🧾 Transaction ID: {ref_code}\n\n"
+        "የክፍያውን ማስረጃ አረጋግጠው Approve ወይም Reject ይጫኑ።\n\n"
+        f"📩 የተላከው ጽሑፍ:\n{raw_text[:2500]}"
+    )
+    try:
+        bot.send_message(ADMIN_ID, admin_text, reply_markup=markup)
+    except Exception as e:
+        # Keep the request pending; do not credit the user if admin cannot be notified.
+        conn = sqlite3.connect("bingo_wallet.db")
+        conn.execute("DELETE FROM pending_deposits WHERE id = ? AND status = 'pending'", (deposit_id,))
+        conn.commit()
+        conn.close()
+        bot.send_message(chat_id, "⚠️ ጥያቄውን ለአድሚን መላክ አልተቻለም። እባክዎ ቆይተው እንደገና ይሞክሩ።")
+        print(f"Admin deposit notification failed: {e}")
+        return
+
+    deposit_states.pop(user_id, None)
     bot.send_message(
         chat_id,
-        (
-            f"✅ **ክፍያው በራስ-ሰር ተረጋግጧል!**\n\n"
-            f"🏦 መንገድ፦ **{provider}**\n"
-            f"🧾 ኮድ፦ `{ref_code}`\n"
-            f"💵 የተጨመረው፦ **{amount:.2f} ብር**\n"
-            f"💰 አዲስ ባላንስዎ፦ **{new_bal:.2f} ብር**"
-        ),
-        parse_mode="Markdown",
+        "⏳ የክፍያ ጥያቄዎ ለዋናው Admin ተልኳል።\n"
+        "አድሚኑ እስኪያረጋግጥ ይጠብቁ፤ ከተፈቀደ በኋላ ባላንስዎ ይጨመራል።",
     )
+
+
+def handle_deposit_decision(call, decision, deposit_id):
+    if call.from_user.id != ADMIN_ID:
+        bot.answer_callback_query(call.id, "ይህን ውሳኔ ማድረግ የሚችለው ዋናው Admin ብቻ ነው።", show_alert=True)
+        return
+
+    conn = sqlite3.connect("bingo_wallet.db", timeout=15)
+    try:
+        c = conn.cursor()
+        c.execute("BEGIN IMMEDIATE")
+        c.execute(
+            "SELECT ref_code, user_id, amount, provider, status FROM pending_deposits WHERE id = ?",
+            (deposit_id,),
+        )
+        row = c.fetchone()
+        if not row or row[4] != "pending":
+            conn.rollback()
+            bot.answer_callback_query(call.id, "ይህ ጥያቄ ቀድሞ ተወስኗል ወይም አልተገኘም።", show_alert=True)
+            return
+
+        ref_code, user_id, amount, provider, _status = row
+        if decision == "approve":
+            c.execute("SELECT 1 FROM used_receipts WHERE ref_code = ?", (ref_code,))
+            if c.fetchone():
+                c.execute("UPDATE pending_deposits SET status = 'rejected', decided_at = datetime('now') WHERE id = ?", (deposit_id,))
+                conn.commit()
+                bot.answer_callback_query(call.id, "ይህ Transaction ID ቀድሞ ጥቅም ላይ ውሏል።", show_alert=True)
+                return
+            c.execute("INSERT OR IGNORE INTO users (user_id, name, balance) VALUES (?, ?, 0.0)", (user_id, ""))
+            c.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (amount, user_id))
+            c.execute(
+                "INSERT INTO used_receipts (ref_code, user_id, amount, provider, verified_at) VALUES (?, ?, ?, ?, datetime('now'))",
+                (ref_code, user_id, amount, provider),
+            )
+            c.execute("UPDATE pending_deposits SET status = 'approved', decided_at = datetime('now') WHERE id = ?", (deposit_id,))
+            conn.commit()
+        else:
+            c.execute("UPDATE pending_deposits SET status = 'rejected', decided_at = datetime('now') WHERE id = ?", (deposit_id,))
+            conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    try:
+        if decision == "approve":
+            new_bal = get_balance(user_id)
+            bot.send_message(
+                user_id,
+                f"✅ ክፍያዎ በAdmin ተፈቅዷል።\n💵 የተጨመረው: {amount:.2f} ብር\n💰 አዲስ ባላንስ: {new_bal:.2f} ብር",
+            )
+            bot.answer_callback_query(call.id, "ክፍያው ተፈቅዷል።")
+            bot.edit_message_text(
+                f"✅ ክፍያው ተፈቅዷል\nUser: {user_id} | Amount: {amount:.2f} ብር | Ref: {ref_code}",
+                call.message.chat.id, call.message.message_id,
+            )
+        else:
+            bot.send_message(user_id, "❌ የክፍያ ጥያቄዎ በAdmin አልተፈቀደም። እባክዎ Support ያነጋግሩ።")
+            bot.answer_callback_query(call.id, "ጥያቄው ውድቅ ተደርጓል።")
+            bot.edit_message_text(
+                f"❌ ክፍያው ውድቅ ተደርጓል\nUser: {user_id} | Amount: {amount:.2f} ብር | Ref: {ref_code}",
+                call.message.chat.id, call.message.message_id,
+            )
+    except Exception as e:
+        print(f"Deposit decision notification error: {e}")
 
 
 def main_inline_markup():
@@ -594,12 +741,22 @@ def callback_handler(call):
     data = call.data
     msg = call.message
     user_id = call.from_user.id
+    chat_id = msg.chat.id
+    if data.startswith("deposit_approve:") or data.startswith("deposit_reject:"):
+        action, raw_id = data.split(":", 1)
+        try:
+            deposit_id = int(raw_id)
+        except ValueError:
+            bot.answer_callback_query(call.id, "የተሳሳተ ጥያቄ ነው።", show_alert=True)
+            return
+        handle_deposit_decision(call, "approve" if action == "deposit_approve" else "reject", deposit_id)
+        return
+
     try:
         bot.answer_callback_query(call.id)
     except Exception:
         pass
 
-    chat_id = msg.chat.id
     first_name = call.from_user.first_name or "Player"
     if data == "menu_balance":
         bal = get_balance(user_id, first_name)

@@ -60,18 +60,22 @@
     .section-title { font-size: 14px; font-weight: 700; margin-bottom: 10px; color: #e2e8f0; }
     .card-grid-pick {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 7px;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 5px;
       margin-bottom: 10px;
+      max-height: 58vh;
+      overflow-y: auto;
+      padding: 3px;
+      overscroll-behavior: contain;
     }
     .pick-btn {
       background: rgba(255,255,255,0.1);
       border: 1px solid rgba(255,255,255,0.15);
       color: #fff;
       font-weight: 700;
-      padding: 10px 0;
-      border-radius: 10px;
-      font-size: 14px;
+      padding: 9px 0;
+      border-radius: 8px;
+      font-size: 13px;
       cursor: pointer;
     }
     .pick-btn.taken { background: rgba(239,68,68,0.22); color: #fca5a5; border-color: rgba(239,68,68,0.4); }
@@ -235,12 +239,11 @@
   <div class="winner-box" id="winnerBox"></div>
 
   <div class="panel" id="pickPanel">
-    <div class="section-title">🎟 ካርቴላ ይምረጡ (ዋጋ፦ <span id="entryFee">10</span> ብር)</div>
+    <div class="section-title">🎟 እስከ 3 ካርቴላ ይምረጡ (እያንዳንዱ፦ <span id="entryFee">10</span> ብር)</div>
+    <div id="selectedCards" style="margin-bottom:10px;color:#86efac;font-weight:700;">የመረጧቸው፦ 0/3</div>
+    <div id="countdownText" style="margin-bottom:10px;color:#facc15;font-weight:800;"></div>
     <div class="card-grid-pick" id="pickGrid"></div>
-    <div class="pager">
-      <button onclick="changePage(-1)">⬅️ ቀዳሚ</button>
-      <button onclick="changePage(1)">ቀጣይ ➡️</button>
-    </div>
+
     <button class="btn-primary" id="startBtn" onclick="startGame()">🚀 ጨዋታውን አስጀምር</button>
   </div>
 
@@ -253,6 +256,10 @@
       <div class="called-ball" id="lastBall">--</div>
     </div>
 
+    <div style="display:flex;gap:8px;margin:8px 0 12px;">
+      <button id="autoToggleBtn" onclick="toggleAuto()" style="flex:1;padding:11px;border:0;border-radius:10px;background:#16a34a;color:white;font-weight:800;">ራስ-ሰር ክፈት</button>
+      <button id="voiceToggleBtn" onclick="toggleVoice()" style="flex:1;padding:11px;border:0;border-radius:10px;background:#4f46e5;color:white;font-weight:800;">🔊 ድምፅ ክፈት</button>
+    </div>
     <div class="section-title">🎫 ካርቴላ #<span id="myCardNum">-</span></div>
     <div class="bingo-header">
       <div>B</div><div>I</div><div>N</div><div>G</div><div>O</div>
@@ -271,8 +278,9 @@
     tg.expand();
 
     const user = (tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user : { id: 7211055290, first_name: "Player" };
-    let page = 0;
     let state = null;
+    let voiceEnabled = true;
+    let lastSpokenNumber = null;
 
     function showToast(msg) {
       const t = document.getElementById("toast");
@@ -285,22 +293,17 @@
       const res = await fetch(`/api/state?user_id=${user.id}&name=${encodeURIComponent(user.first_name || "Player")}`);
       state = await res.json();
       render();
-    }
-
-    function changePage(dir) {
-      page = Math.max(0, Math.min(3, page + dir));
-      renderPickGrid();
+      speakNewNumbers(state.called || []);
     }
 
     function renderPickGrid() {
       const grid = document.getElementById("pickGrid");
       grid.innerHTML = "";
-      const start = page * 25 + 1;
-      for (let n = start; n < start + 25; n++) {
+      for (let n = 1; n <= 400; n++) {
         const btn = document.createElement("button");
         btn.className = "pick-btn";
         btn.innerText = n;
-        if (state.my_card_num === n) {
+        if ((state.my_card_nums || []).includes(n)) {
           btn.classList.add("mine");
         } else if (state.taken_cards.includes(n)) {
           btn.classList.add("taken");
@@ -339,6 +342,8 @@
       document.getElementById("prizePool").innerText = `${state.prize.toFixed(2)} ብር`;
       document.getElementById("calledCount").innerText = `${state.called.length}/75`;
       document.getElementById("entryFee").innerText = state.entry_fee;
+      document.getElementById("selectedCards").innerText = `የመረጧቸው፦ ${(state.my_card_nums || []).length}/3`;
+      document.getElementById("countdownText").innerText = state.status === "countdown" ? `⏳ ጨዋታው በ ${state.countdown_remaining} ሰከንድ ውስጥ ይጀምራል` : "";
 
       const wb = document.getElementById("winnerBox");
       if (state.last_winner) {
@@ -353,7 +358,10 @@
         document.getElementById("gamePanel").style.display = "block";
         document.getElementById("myCardNum").innerText = state.my_card_num;
         document.getElementById("statusText").innerText = "ጨዋታው እየተካሄደ ነው";
+        document.getElementById("myCardNum").innerText = (state.my_card_nums || []).join(", #");
         document.getElementById("lastBall").innerText = state.last_drawn_label || "--";
+        document.getElementById("autoToggleBtn").innerText = state.auto_draw_enabled ? "ራስ-ሰር ክፈት" : "ራስ-ሰር አጥፋ";
+        document.getElementById("autoToggleBtn").style.background = state.auto_draw_enabled ? "#16a34a" : "#dc2626";
         renderBoard();
 
         const recent = document.getElementById("recentNums");
@@ -362,7 +370,7 @@
         document.getElementById("pickPanel").style.display = "block";
         document.getElementById("gamePanel").style.display = state.my_card ? "block" : "none";
         if (state.my_card) {
-          document.getElementById("myCardNum").innerText = state.my_card_num;
+          document.getElementById("myCardNum").innerText = (state.my_card_nums || []).join(", #");
           document.getElementById("statusText").innerText = "ጨዋታ እስኪጀመር ይጠብቁ...";
           document.getElementById("lastBall").innerText = "--";
           renderBoard();
@@ -387,6 +395,59 @@
       const data = await res.json();
       showToast(data.message);
       fetchState();
+    }
+
+
+    async function toggleAuto() {
+      const enabled = !(state && state.auto_draw_enabled);
+      const res = await fetch("/api/auto-toggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) });
+      const data = await res.json(); showToast(data.message); fetchState();
+    }
+
+    function toggleVoice() {
+      voiceEnabled = !voiceEnabled;
+      const btn = document.getElementById("voiceToggleBtn");
+      btn.innerText = voiceEnabled ? "🔊 ድምፅ ክፈት" : "🔇 ድምፅ አጥፋ";
+      btn.style.background = voiceEnabled ? "#4f46e5" : "#64748b";
+      if (!voiceEnabled && window.speechSynthesis) speechSynthesis.cancel();
+    }
+
+    function numberToAmharic(n) {
+      const ones = ["", "አንድ", "ሁለት", "ሶስት", "አራት", "አምስት", "ስድስት", "ሰባት", "ስምንት", "ዘጠኝ"];
+      const tens = {2:"ሃያ", 3:"ሰላሳ", 4:"አርባ", 5:"ሃምሳ", 6:"ስልሳ", 7:"ሰባ", 8:"ሰማንያ", 9:"ዘጠና"};
+      if (n <= 0 || n > 400) return String(n);
+      if (n < 10) return ones[n];
+      if (n === 10) return "አስር";
+      if (n < 20) return "አስራ " + ones[n - 10];
+      if (n < 100) {
+        const t = Math.floor(n / 10), r = n % 10;
+        return tens[t] + (r ? " " + ones[r] : "");
+      }
+      if (n === 100) return "መቶ";
+      if (n < 200) return "መቶ " + numberToAmharic(n - 100);
+      if (n === 200) return "ሁለት መቶ";
+      if (n < 300) return "ሁለት መቶ " + numberToAmharic(n - 200);
+      if (n === 300) return "ሶስት መቶ";
+      if (n < 400) return "ሶስት መቶ " + numberToAmharic(n - 300);
+      return "አራት መቶ";
+    }
+
+    function speakNewNumbers(numbers) {
+      if (!voiceEnabled || !window.speechSynthesis || !numbers.length) return;
+      const latest = numbers[numbers.length - 1];
+      if (lastSpokenNumber === null) { lastSpokenNumber = latest; return; }
+      const oldIndex = numbers.indexOf(lastSpokenNumber);
+      const fresh = oldIndex >= 0 ? numbers.slice(oldIndex + 1) : [latest];
+      fresh.forEach(n => {
+        const utterance = new SpeechSynthesisUtterance(numberToAmharic(Number(n)));
+        utterance.lang = "am-ET";
+        utterance.rate = 0.82;
+        const voices = speechSynthesis.getVoices();
+        const amharicVoice = voices.find(v => /^am(-|$)/i.test(v.lang));
+        if (amharicVoice) utterance.voice = amharicVoice;
+        speechSynthesis.speak(utterance);
+      });
+      lastSpokenNumber = latest;
     }
 
     async function claimBingo() {
