@@ -160,7 +160,7 @@ def verify_receipt_external(ref_code, raw_text):
     return resp.json()
 
 
-def create_100_cards():
+def create_400_cards():
     cards = {}
     ranges = {
         'B': range(1, 16),
@@ -169,7 +169,7 @@ def create_100_cards():
         'G': range(46, 61),
         'O': range(61, 76),
     }
-    for card_num in range(1, 101):
+    for card_num in range(1, 401):
         random.seed(card_num)
         card = {letter: random.sample(num_range, 5) for letter, num_range in ranges.items()}
         card['N'][2] = "FREE"
@@ -178,7 +178,7 @@ def create_100_cards():
     return cards
 
 
-ALL_CARDS = create_100_cards()
+ALL_CARDS = create_400_cards()
 
 room_lock = threading.Lock()
 room = {
@@ -257,6 +257,7 @@ def api_state():
             "my_card_num": my_card_num,
             "my_card": my_card,
             "called": room["called"],
+            "called_labels": [num_label(n) for n in room["called"]],
             "last_drawn_label": num_label(last_drawn) if last_drawn else None,
             "last_winner": room["last_winner"],
         })
@@ -272,7 +273,7 @@ def api_pick():
     with room_lock:
         if room["status"] == "playing":
             return jsonify({"ok": False, "message": "⏳ ጨዋታው ተጀምሯል!"})
-        if card_num < 1 or card_num > 100 or card_num in room["taken_cards"]:
+        if card_num < 1 or card_num > 400 or card_num in room["taken_cards"]:
             return jsonify({"ok": False, "message": "⚠️ ይህ ካርቴላ ተይዟል!"})
 
         if user_id not in room["players"]:
@@ -296,7 +297,7 @@ def api_start():
         if room["status"] == "playing":
             return jsonify({"ok": False, "message": "ጨዋታው ቀድሞ ተጀምሯል!"})
         if len(room["players"]) < 1:
-            return jsonify({"ok": False, "message": "ቢያንስ 1 ተጫዋች ያስፈልጋል!"})
+            return jsonify({"ok": False, "message": "⚠️ መጀመሪያ ካርቴላ (1–100) ይምረጡ!"})
         room["status"] = "playing"
         room["called"] = []
         room["pool"] = list(range(1, 76))
@@ -538,7 +539,7 @@ def instruction_cmd(message):
         message.chat.id,
         (
             "📖 **የቢንጎ አጫወት መመሪያ፦**\n"
-            "1. **Play 🎮** በመጫን ከ 1–100 ካርቴላ ይምረጡ።\n"
+            "1. **Play 🎮** በመጫን ከ 1–400 ካርቴላ ይምረጡ።\n"
             "2. ጨዋታው ሲጀምር የሚወጡትን ቁጥሮች ይከታተሉ።\n"
             "3. መስመር (Row, Column ወይም Diagonal) ሲሞላ **BINGO!** ይጫኑ።"
         ),
@@ -613,7 +614,7 @@ def callback_handler(call):
             chat_id,
             (
                 "📖 **የቢንጎ አጫወት መመሪያ፦**\n"
-                "1. **Play 🎮** በመጫን ከ 1–100 ካርቴላ ይምረጡ።\n"
+                "1. **Play 🎮** በመጫን ከ 1–400 ካርቴላ ይምረጡ።\n"
                 "2. ጨዋታው ሲጀምር የሚወጡትን ቁጥሮች ይከታተሉ።\n"
                 "3. መስመር (Row, Column ወይም Diagonal) ሲሞላ **BINGO!** ይጫኑ።"
             ),
