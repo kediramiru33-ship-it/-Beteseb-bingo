@@ -267,6 +267,7 @@
         state = await res.json();
         render();
         speakNewNumbers(state.called || []);
+        announceWinnerIfNew(state.last_winner);
       } catch (_) {}
     }
 
@@ -418,7 +419,8 @@
       btn.innerText = voiceEnabled ? "🔊 ድምፅ አጥፋ" : "🔇 ድምፅ ክፈት";
       btn.style.background = voiceEnabled ? "#16a34a" : "#4f46e5";
       if (!voiceEnabled) {
-        speechSynthesis.cancel();
+        audioQueue = [];
+        if (window.speechSynthesis) speechSynthesis.cancel();
         return;
       }
       speechSynthesis.cancel();
@@ -451,8 +453,76 @@
       return "አራት መቶ";
     }
 
+    let audioQueue = [];
+    let isPlayingAudio = false;
+    let lastAnnouncedWinner = null;
+
+    function getLetter(n) {
+      if (n <= 15) return "B";
+      if (n <= 30) return "I";
+      if (n <= 45) return "N";
+      if (n <= 60) return "G";
+      return "O";
+    }
+
+    function playAudioUrl(url) {
+      return new Promise(resolve => {
+        const audio = new Audio(url);
+        audio.onended = () => resolve(true);
+        audio.onerror = () => resolve(false);
+        audio.play().catch(() => resolve(false));
+      });
+    }
+
+    function speakTts(text) {
+      return new Promise(resolve => {
+        if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") {
+          resolve(false);
+          return;
+        }
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = "am-ET";
+        utterance.rate = 0.84;
+        const voices = speechSynthesis.getVoices();
+        const amharicVoice = voices.find(v => /^am([_-]|$)/i.test(v.lang));
+        if (amharicVoice) utterance.voice = amharicVoice;
+        utterance.onend = () => resolve(true);
+        utterance.onerror = () => resolve(false);
+        speechSynthesis.speak(utterance);
+      });
+    }
+
+    async function drainAudioQueue() {
+      if (isPlayingAudio) return;
+      isPlayingAudio = true;
+      while (audioQueue.length && voiceEnabled) {
+        const item = audioQueue.shift();
+        if (item.type === "number") {
+          const n = Number(item.value);
+          const letter = getLetter(n);
+          const playedMp3 = await playAudioUrl(`/static/audio/${n}.mp3`);
+          if (!playedMp3) {
+            const hasAmharic = (window.speechSynthesis ? speechSynthesis.getVoices() : []).some(v => /^am([_-]|$)/i.test(v.lang));
+            if (hasAmharic) {
+              await speakTts(`${letter} ${numberToAmharic(n)}`);
+            } else {
+              await playAudioUrl(`/static/audio/${letter}.wav`);
+              await playAudioUrl(`/static/audio/${n}.wav`);
+            }
+          }
+        } else if (item.type === "bingo") {
+          const playedBingoMp3 = await playAudioUrl("/static/audio/bingo.mp3");
+          if (!playedBingoMp3) {
+            await playAudioUrl("/static/audio/bingo.wav");
+            await speakTts("ቢንጎ! አሸናፊ ተገኝቷል");
+          }
+        }
+      }
+      isPlayingAudio = false;
+    }
+
     function speakNewNumbers(numbers) {
-      if (!voiceEnabled || !window.speechSynthesis || !numbers.length) return;
+      if (!voiceEnabled || !numbers.length) return;
       const latest = numbers[numbers.length - 1];
       if (lastSpokenNumber === null) {
         lastSpokenNumber = latest;
@@ -464,15 +534,19 @@
         return;
       }
       numbers.slice(oldIndex + 1).forEach(n => {
-        const utterance = new SpeechSynthesisUtterance(numberToAmharic(Number(n)));
-        utterance.lang = "am-ET";
-        utterance.rate = 0.82;
-        const voices = speechSynthesis.getVoices();
-        const amharicVoice = voices.find(v => /^am([_-]|$)/i.test(v.lang));
-        if (amharicVoice) utterance.voice = amharicVoice;
-        speechSynthesis.speak(utterance);
+        audioQueue.push({ type: "number", value: n });
       });
       lastSpokenNumber = latest;
+      drainAudioQueue();
+    }
+
+    function announceWinnerIfNew(winner) {
+      if (!voiceEnabled || !winner) return;
+      const key = `${winner.name}|${winner.card_num}|${winner.prize}`;
+      if (key === lastAnnouncedWinner) return;
+      lastAnnouncedWinner = key;
+      audioQueue.push({ type: "bingo" });
+      drainAudioQueue();
     }
 
     fetchState();

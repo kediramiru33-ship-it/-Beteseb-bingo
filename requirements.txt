@@ -1,3 +1,4 @@
 pyTelegramBotAPI
 Flask
 requests
+edge-tts
