@@ -21,6 +21,7 @@ RECEIPT_VERIFY_URL = os.environ.get("RECEIPT_VERIFY_URL", "").strip()
 RECEIPT_API_KEY = os.environ.get("RECEIPT_API_KEY", "").strip()
 ENTRY_FEE = 10
 MIN_DEPOSIT = 10
+MIN_WITHDRAW = 100
 HOUSE_CUT = 0.20
 
 if not TOKEN:
@@ -30,6 +31,7 @@ bot = telebot.TeleBot(TOKEN)
 app = Flask(__name__)
 
 deposit_states = {}
+withdraw_states = {}
 
 
 def init_db():
@@ -63,6 +65,16 @@ def init_db():
                     amount REAL NOT NULL,
                     provider TEXT,
                     raw_text TEXT,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    created_at TEXT DEFAULT (datetime('now')),
+                    decided_at TEXT
+                )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS pending_withdrawals (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    full_name TEXT NOT NULL,
+                    phone TEXT NOT NULL,
+                    amount REAL NOT NULL,
                     status TEXT NOT NULL DEFAULT 'pending',
                     created_at TEXT DEFAULT (datetime('now')),
                     decided_at TEXT
@@ -105,6 +117,31 @@ def update_balance(user_id, amount):
     c.execute("UPDATE users SET play_wallet = play_wallet + ?, balance = play_wallet + ? WHERE user_id = ?", (amount, amount, user_id))
     conn.commit()
     conn.close()
+
+
+def spend_game_fee(user_id, amount):
+    """Spend game fees from Play Wallet first, then cover any shortfall from Main Wallet."""
+    conn = sqlite3.connect("bingo_wallet.db", timeout=15, check_same_thread=False)
+    c = conn.cursor()
+    c.execute("BEGIN IMMEDIATE")
+    c.execute("SELECT play_wallet, main_wallet FROM users WHERE user_id=?", (user_id,))
+    row = c.fetchone()
+    if not row:
+        conn.rollback()
+        conn.close()
+        return False
+    play_balance, main_balance = float(row[0] or 0), float(row[1] or 0)
+    if play_balance + main_balance < amount:
+        conn.rollback()
+        conn.close()
+        return False
+    from_play = min(play_balance, amount)
+    from_main = amount - from_play
+    c.execute("UPDATE users SET play_wallet=play_wallet-?, main_wallet=main_wallet-?, balance=play_wallet-? WHERE user_id=?",
+              (from_play, from_main, from_play, user_id))
+    conn.commit()
+    conn.close()
+    return True
 
 
 def update_main_wallet(user_id, amount):
@@ -444,12 +481,15 @@ def api_pick():
             room["players"][user_id] = player
         if len(player["card_nums"]) >= 3:
             return jsonify({"ok": False, "message": "⚠️ አንድ ሰው ከ3 ካርቴላ በላይ መምረጥ አይችልም!"})
-        bal = get_balance(user_id, name)
-        if bal < ENTRY_FEE:
+        play_bal, main_bal = get_wallets(user_id, name)
+        if play_bal + main_bal < ENTRY_FEE:
             if not player["card_nums"]:
                 room["players"].pop(user_id, None)
-            return jsonify({"ok": False, "message": f"❌ በቂ ባላንስ የለዎትም! ({ENTRY_FEE} ብር ያስፈልጋል)"})
-        update_balance(user_id, -ENTRY_FEE)
+            return jsonify({"ok": False, "message": f"❌ በቂ ባላንስ የለዎትም! Play + Main Wallet በአጠቃላይ {ENTRY_FEE} ብር ያስፈልጋል"})
+        if not spend_game_fee(user_id, ENTRY_FEE):
+            if not player["card_nums"]:
+                room["players"].pop(user_id, None)
+            return jsonify({"ok": False, "message": "❌ ባላንስዎ ተቀይሯል። እባክዎ እንደገና ይሞክሩ።"})
         room["pot"] += ENTRY_FEE
         player["card_nums"].append(card_num)
         room["taken_cards"][card_num] = user_id
@@ -736,11 +776,11 @@ def deposit_cmd(message):
 def withdraw_cmd(message):
     user_id = message.from_user.id
     _play_bal, bal = get_wallets(user_id, message.from_user.first_name)
-    bot.send_message(
-        message.chat.id,
-        f"💸 **ብር ወጪ ለማድረግ፦**\n\nMain Wallet ቀሪ ሂሳብዎ **{bal:.2f} ብር** ነው። የሚፈልጉትን መጠን እና የቴሌብር/ባንክ ቁጥርዎን ለአድሚን ይላኩ።",
-        parse_mode="Markdown",
-    )
+    if bal < MIN_WITHDRAW:
+        bot.send_message(message.chat.id, f"❌ ወጪ ለማድረግ ቢያንስ {MIN_WITHDRAW} ብር በMain Wallet ላይ ሊኖርዎት ይገባል።\n🏦 አሁን ያለዎት: {bal:.2f} ብር")
+        return
+    withdraw_states[user_id] = {"step": "name"}
+    bot.send_message(message.chat.id, f"💸 የወጪ ጥያቄ\n🏦 Main Wallet: {bal:.2f} ብር\n📌 ዝቅተኛ ወጪ: {MIN_WITHDRAW} ብር\n\n1️⃣ ሙሉ ስምዎን ያስገቡ።")
 
 
 @bot.message_handler(commands=['setmenu'])
@@ -849,6 +889,48 @@ def callback_handler(call):
     msg = call.message
     user_id = call.from_user.id
     chat_id = msg.chat.id
+    if data.startswith("withdraw_approve:") or data.startswith("withdraw_reject:"):
+        if user_id != ADMIN_ID:
+            bot.answer_callback_query(call.id, "Admin ብቻ ነው ይህን ማድረግ የሚችለው።", show_alert=True)
+            return
+        action, raw_id = data.split(":", 1)
+        try:
+            wid = int(raw_id)
+        except ValueError:
+            bot.answer_callback_query(call.id, "የተሳሳተ ጥያቄ ነው።", show_alert=True)
+            return
+        conn = sqlite3.connect("bingo_wallet.db", timeout=15)
+        c = conn.cursor()
+        c.execute("SELECT user_id, amount, status FROM pending_withdrawals WHERE id=?", (wid,))
+        row = c.fetchone()
+        if not row or row[2] != "pending":
+            conn.close()
+            bot.answer_callback_query(call.id, "ይህ ጥያቄ ቀድሞ ተወስኗል።", show_alert=True)
+            return
+        target_id, amount, _ = row
+        if action == "withdraw_approve":
+            c.execute("UPDATE users SET main_wallet=main_wallet-? WHERE user_id=? AND main_wallet>=?", (amount, target_id, amount))
+            if c.rowcount != 1:
+                conn.rollback(); conn.close()
+                bot.answer_callback_query(call.id, "በMain Wallet ላይ በቂ ቀሪ የለም።", show_alert=True)
+                return
+            status = "approved"
+        else:
+            status = "rejected"
+        c.execute("UPDATE pending_withdrawals SET status=?, decided_at=datetime('now') WHERE id=? AND status='pending'", (status, wid))
+        conn.commit(); conn.close()
+        try:
+            bot.send_message(target_id, (f"✅ {amount:g} ብር ወጪ ተጠናቋል።" if status == "approved" else "❌ የወጪ ጥያቄዎ በAdmin አልተፈቀደም።"))
+        except Exception:
+            pass
+        try:
+            bot.edit_message_reply_markup(chat_id=chat_id, message_id=msg.message_id, reply_markup=None)
+        except Exception:
+            pass
+        bot.answer_callback_query(call.id, "ውሳኔው ተመዝግቧል።")
+        bot.send_message(chat_id, f"Withdrawal #{wid}: {status}")
+        return
+
     if data.startswith("deposit_approve:") or data.startswith("deposit_reject:"):
         action, raw_id = data.split(":", 1)
         try:
@@ -872,11 +954,11 @@ def callback_handler(call):
         send_deposit_prompt(chat_id, user_id)
     elif data == "menu_withdraw":
         _play_bal, bal = get_wallets(user_id, first_name)
-        bot.send_message(
-            chat_id,
-            f"💸 **ብር ወጪ ለማድረግ፦**\n\nMain Wallet ቀሪ ሂሳብዎ **{bal:.2f} ብር** ነው። የሚፈልጉትን መጠን እና የቴሌብር/ባንክ ቁጥርዎን ለአድሚን ይላኩ።",
-            parse_mode="Markdown",
-        )
+        if bal < MIN_WITHDRAW:
+            bot.send_message(chat_id, f"❌ ዝቅተኛ ወጪ {MIN_WITHDRAW} ብር ነው። Main Wallet: {bal:.2f} ብር")
+        else:
+            withdraw_states[user_id] = {"step": "name"}
+            bot.send_message(chat_id, f"💸 የወጪ ጥያቄ\n🏦 Main Wallet: {bal:.2f} ብር\n📌 ዝቅተኛ ወጪ: {MIN_WITHDRAW} ብር\n\n1️⃣ ሙሉ ስምዎን ያስገቡ።")
     elif data == "menu_support":
         bot.send_message(chat_id, f"🛟 **ድጋፍ ለማግኘት፦**\nስልክ / ክፍያ፦ `{PAYMENT_PHONE}`\nAdmin ID: `{ADMIN_ID}`", parse_mode="Markdown")
     elif data == "menu_instruction":
@@ -922,6 +1004,62 @@ def text_handler(message):
     user_id = message.from_user.id
     txt = (message.text or "").strip()
     state = deposit_states.get(user_id)
+
+    wstate = withdraw_states.get(user_id)
+    if wstate:
+        if wstate["step"] == "name":
+            if len(txt) < 2 or len(txt) > 80:
+                bot.send_message(message.chat.id, "እባክዎ ትክክለኛ ሙሉ ስም ያስገቡ።")
+                return
+            wstate["full_name"] = txt
+            wstate["step"] = "phone"
+            bot.send_message(message.chat.id, "2️⃣ ገንዘቡ የሚላክበትን የቴሌብር/ባንክ ስልክ ቁጥር ያስገቡ።")
+            return
+        if wstate["step"] == "phone":
+            phone = re.sub(r"[\s-]", "", txt)
+            if not re.fullmatch(r"\+?\d{9,15}", phone):
+                bot.send_message(message.chat.id, "❌ ትክክለኛ ስልክ ቁጥር ያስገቡ።")
+                return
+            wstate["phone"] = phone
+            wstate["step"] = "amount"
+            bot.send_message(message.chat.id, f"3️⃣ የሚፈልጉትን የወጪ መጠን ያስገቡ (ቢያንስ {MIN_WITHDRAW} ብር)።")
+            return
+        if wstate["step"] == "amount":
+            try:
+                amount = round(float(txt.replace(",", "")), 2)
+            except ValueError:
+                bot.send_message(message.chat.id, "❌ የብር መጠኑን በቁጥር ያስገቡ።")
+                return
+            _play, current_main = get_wallets(user_id, message.from_user.first_name or "Player")
+            if amount < MIN_WITHDRAW:
+                bot.send_message(message.chat.id, f"❌ ዝቅተኛ ወጪ {MIN_WITHDRAW} ብር ነው።")
+                return
+            if amount > current_main:
+                bot.send_message(message.chat.id, f"❌ በቂ Main Wallet የለዎትም። ቀሪዎ {current_main:.2f} ብር ነው።")
+                return
+            conn = sqlite3.connect("bingo_wallet.db", timeout=15)
+            c = conn.cursor()
+            c.execute("INSERT INTO pending_withdrawals (user_id, full_name, phone, amount) VALUES (?, ?, ?, ?)", (user_id, wstate["full_name"], wstate["phone"], amount))
+            wid = c.lastrowid
+            conn.commit(); conn.close()
+            withdraw_states.pop(user_id, None)
+            markup = types.InlineKeyboardMarkup()
+            markup.row(types.InlineKeyboardButton("✅ Approve", callback_data=f"withdraw_approve:{wid}"), types.InlineKeyboardButton("❌ Reject", callback_data=f"withdraw_reject:{wid}"))
+            admin_msg = (f"💸 **አዲስ የወጪ ጥያቄ #{wid}**\n\n"
+                         f"👤 ስም: {wstate['full_name']}\n📱 ስልክ: `{wstate['phone']}`\n"
+                         f"💰 መጠን: **{amount:.2f} ብር**\n🆔 Telegram ID: `{user_id}`\n"
+                         f"🏦 Main Wallet: {current_main:.2f} ብር")
+            try:
+                bot.send_message(ADMIN_ID, admin_msg, parse_mode="Markdown", reply_markup=markup)
+            except Exception as e:
+                conn = sqlite3.connect("bingo_wallet.db")
+                conn.execute("UPDATE pending_withdrawals SET status='notification_failed' WHERE id=?", (wid,))
+                conn.commit(); conn.close()
+                bot.send_message(message.chat.id, "⚠️ ጥያቄው ወደ Admin መላክ አልተቻለም። እባክዎ ቆይተው ይሞክሩ።")
+                print(f"Admin withdrawal notification failed: {e}")
+                return
+            bot.send_message(message.chat.id, "✅ የወጪ ጥያቄዎ ወደ አድሚኖች ተልኳል። እባክዎ ትንሽ ይጠብቁ")
+            return
 
     if transfer_states.get(user_id):
         transfer_states.pop(user_id, None)
