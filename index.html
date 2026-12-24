@@ -244,7 +244,6 @@
     <div id="countdownText" style="margin-bottom:10px;color:#facc15;font-weight:800;"></div>
     <div class="card-grid-pick" id="pickGrid"></div>
 
-    <button class="btn-primary" id="startBtn" onclick="startGame()">🚀 ጨዋታውን አስጀምር</button>
   </div>
 
   <div class="panel" id="gamePanel" style="display:none;">
@@ -279,8 +278,12 @@
 
     const user = (tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user : { id: 7211055290, first_name: "Player" };
     let state = null;
-    let voiceEnabled = true;
+    let voiceEnabled = false;
     let lastSpokenNumber = null;
+    if (window.speechSynthesis) {
+      speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
+      speechSynthesis.getVoices();
+    }
 
     function showToast(msg) {
       const t = document.getElementById("toast");
@@ -412,14 +415,6 @@
       fetchState();
     }
 
-    async function startGame() {
-      const res = await fetch("/api/start", { method: "POST" });
-      const data = await res.json();
-      showToast(data.message);
-      fetchState();
-    }
-
-
     async function toggleAuto() {
       const enabled = !(state && state.auto_mark_enabled);
       const res = await fetch("/api/auto-toggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user_id: user.id, enabled }) });
@@ -438,11 +433,29 @@
     }
 
     function toggleVoice() {
+      if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") {
+        showToast("❌ የድምፅ አገልግሎት በዚህ Browser አይደገፍም።");
+        return;
+      }
       voiceEnabled = !voiceEnabled;
       const btn = document.getElementById("voiceToggleBtn");
-      btn.innerText = voiceEnabled ? "🔊 ድምፅ ክፈት" : "🔇 ድምፅ አጥፋ";
-      btn.style.background = voiceEnabled ? "#4f46e5" : "#64748b";
-      if (!voiceEnabled && window.speechSynthesis) speechSynthesis.cancel();
+      btn.innerText = voiceEnabled ? "🔊 ድምፅ አጥፋ" : "🔇 ድምፅ ክፈት";
+      btn.style.background = voiceEnabled ? "#16a34a" : "#64748b";
+      if (!voiceEnabled) {
+        speechSynthesis.cancel();
+        return;
+      }
+      // User tap unlocks speech playback in many Android/Telegram WebViews.
+      speechSynthesis.cancel();
+      const test = new SpeechSynthesisUtterance("አንድ ሁለት ሶስት");
+      test.lang = "am-ET";
+      test.rate = 0.82;
+      const voices = speechSynthesis.getVoices();
+      const amharicVoice = voices.find(v => /^am([_-]|$)/i.test(v.lang));
+      if (amharicVoice) test.voice = amharicVoice;
+      test.onerror = () => showToast("⚠️ የድምፅ ችግር አለ፤ የስልክ TTS ቅንብርን ያረጋግጡ።");
+      test.onstart = () => showToast(amharicVoice ? "✅ ድምፅ ተከፍቷል" : "🔊 ድምፅ ተከፍቷል፤ የአማርኛ ድምፅ ካልተጫነ አጠራሩ ሊለያይ ይችላል።");
+      speechSynthesis.speak(test);
     }
 
     function numberToAmharic(n) {
@@ -468,15 +481,22 @@
     function speakNewNumbers(numbers) {
       if (!voiceEnabled || !window.speechSynthesis || !numbers.length) return;
       const latest = numbers[numbers.length - 1];
-      if (lastSpokenNumber === null) { lastSpokenNumber = latest; return; }
+      if (lastSpokenNumber === null) {
+        lastSpokenNumber = latest;
+        return;
+      }
       const oldIndex = numbers.indexOf(lastSpokenNumber);
-      const fresh = oldIndex >= 0 ? numbers.slice(oldIndex + 1) : [latest];
+      if (oldIndex < 0) {
+        lastSpokenNumber = latest;
+        return;
+      }
+      const fresh = numbers.slice(oldIndex + 1);
       fresh.forEach(n => {
         const utterance = new SpeechSynthesisUtterance(numberToAmharic(Number(n)));
         utterance.lang = "am-ET";
         utterance.rate = 0.82;
         const voices = speechSynthesis.getVoices();
-        const amharicVoice = voices.find(v => /^am(-|$)/i.test(v.lang));
+        const amharicVoice = voices.find(v => /^am([_-]|$)/i.test(v.lang));
         if (amharicVoice) utterance.voice = amharicVoice;
         speechSynthesis.speak(utterance);
       });
