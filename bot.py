@@ -6,7 +6,7 @@ import threading
 import time
 import requests
 import telebot
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, send_from_directory
 from telebot import types
 
 TOKEN = os.environ.get("BOT_TOKEN", "").strip()
@@ -233,6 +233,12 @@ def auto_draw_numbers():
 
 @app.route('/')
 def home():
+    # Support both common layouts:
+    # 1) index.html beside bot.py (the layout in the uploaded files)
+    # 2) templates/index.html (Flask's default template layout)
+    root_index = os.path.join(app.root_path, "index.html")
+    if os.path.isfile(root_index):
+        return send_from_directory(app.root_path, "index.html")
     return render_template("index.html")
 
 
