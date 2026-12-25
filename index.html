@@ -239,6 +239,26 @@
     .info-box h3 { color:#ffc52f; margin-bottom:14px; }
     .info-box p { color:#d1d5db; line-height:1.65; }
     .close-info { margin-top:20px; width:100%; border:0; border-radius:12px; padding:12px; background:#08c58b; color:#101b45; font-weight:900; }
+    /* In-game card selection screen matching the supplied reference */
+    body.play-mode { background:linear-gradient(180deg,#24104a 0%,#1b1740 55%,#17132f 100%); padding:12px 12px 104px; }
+    body.play-mode .topbar, body.play-mode .stats { display:none !important; }
+    .pick-toolbar { display:flex; justify-content:space-between; gap:10px; margin:4px 0 16px; }
+    .pick-toolbar button { min-width: min(22vw,145px); border:1px solid rgba(255,255,255,.10); border-radius:15px; padding:12px 14px; background:rgba(255,255,255,.075); color:#fff; font-size:15px; font-weight:800; }
+    .pick-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-bottom:12px; }
+    .pick-stat { min-width:0; text-align:center; padding:8px 3px 10px; border-radius:18px; background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.09); }
+    .pick-stat small { display:block; color:#d6d0e4; font-size:10px; font-weight:900; line-height:1.2; }
+    .pick-stat strong { display:block; color:#fff; font-size:17px; font-weight:900; margin-top:3px; }
+    .pick-stat.timer strong { color:#ffc52f; font-size:19px; }
+    body.play-mode #pickPanel { display:block; padding:9px; margin:0; border-radius:22px; background:rgba(255,255,255,.035); border:1px solid rgba(255,255,255,.08); }
+    body.play-mode #pickPanel .section-title, body.play-mode #pickPanel #selectedCards, body.play-mode #pickPanel #countdownText { display:none; }
+    body.play-mode .card-grid-pick { grid-template-columns:repeat(8,minmax(0,1fr)); gap:6px; max-height:58vh; min-height:48vh; overflow-y:auto; padding:4px; margin:0; scrollbar-width:thin; }
+    body.play-mode .pick-btn { min-width:0; min-height:51px; padding:7px 0; border-radius:11px; background:#383451; border:1px solid #595571; color:#fff; font-size:16px; font-weight:800; }
+    body.play-mode .pick-btn.taken { background:#d94708; border-color:#f06420; color:#fff; }
+    body.play-mode .pick-btn.mine { background:#d94708; border-color:#ff8a3d; color:#fff; box-shadow:0 0 0 1px rgba(255,145,75,.25); }
+    body.play-mode .bottom-nav { display:grid !important; }
+    body.play-mode #gamePanel { margin-top:12px; }
+    .pick-toolbar button:active, body.play-mode .pick-btn:active { transform:scale(.97); }
+    @media(max-width:380px) { body.play-mode .card-grid-pick { gap:4px; } body.play-mode .pick-btn { min-height:43px; font-size:14px; } .pick-stat small { font-size:9px; } }
     #pickPanel, #gamePanel { display:none; }
     @media(max-height:700px) { .welcome { margin:48px 0 42px; } .stake-card { padding:36px 24px 42px; } .gold-line { margin:24px auto 34px; } .wallet-title { margin-top:38px; } }
   </style>
@@ -290,6 +310,19 @@
   </div>
   <div class="info-modal" id="infoModal" onclick="if(event.target===this) closeInfo()">
     <div class="info-box"><h3 id="infoTitle">Rules</h3><p id="infoText"></p><button class="close-info" onclick="closeInfo()">CLOSE</button></div>
+  </div>
+
+  <div id="pickToolbar" style="display:none;">
+    <div class="pick-toolbar">
+      <button type="button" onclick="backToLobby()">← Back</button>
+      <button type="button" onclick="fetchState()">⟳ Refresh</button>
+    </div>
+    <div class="pick-stats">
+      <div class="pick-stat"><small>MAIN WALLET</small><strong id="mainWalletValue">0</strong></div>
+      <div class="pick-stat"><small>PLAY WALLET</small><strong id="playWalletValue">0</strong></div>
+      <div class="pick-stat"><small>STAKE</small><strong id="stakeValue">10</strong></div>
+      <div class="pick-stat timer"><small>TIME LEFT</small><strong id="pickTimer">60 s</strong></div>
+    </div>
   </div>
 
   <div class="panel" id="pickPanel">
@@ -354,11 +387,16 @@
       render();
     }
 
+    function backToLobby() {
+      showLobby = true;
+      document.body.classList.remove("play-mode");
+      render();
+    }
+
     function navTo(tab) {
       activeNav = tab;
       document.querySelectorAll(".nav-btn").forEach((b, i) => b.classList.toggle("active", ["GAME","SCORES","HISTORY","WALLET","PROFILE"][i] === tab));
       if (tab === "GAME") {
-        showLobby = true;
         if (state) render();
         return;
       }
@@ -476,10 +514,16 @@
       }
 
       document.getElementById("lobbyScreen").style.display = showLobby ? "block" : "none";
-      document.querySelector(".topbar").style.display = showLobby ? "none" : "flex";
-      document.querySelector(".stats").style.display = showLobby ? "none" : "grid";
+      document.body.classList.toggle("play-mode", !showLobby);
+      document.getElementById("pickToolbar").style.display = (!showLobby && state.status !== "playing") ? "block" : "none";
+      document.getElementById("mainWalletValue").innerText = Number(state.main_wallet ?? 0).toFixed(0);
+      document.getElementById("playWalletValue").innerText = Number(state.play_wallet ?? state.balance ?? 0).toFixed(0);
+      document.getElementById("stakeValue").innerText = Number(state.entry_fee ?? 10).toFixed(0);
+      document.getElementById("pickTimer").innerText = `${state.status === "countdown" ? state.countdown_remaining : (state.status === "playing" ? "LIVE" : "60")} ${state.status === "playing" ? "" : "s"}`;
+      document.querySelector(".topbar").style.display = "none";
+      document.querySelector(".stats").style.display = "none";
       document.getElementById("winnerBox").style.display = showLobby ? "none" : (state.last_winner ? "block" : "none");
-      document.getElementById("bottomNav").style.display = showLobby ? "grid" : "none";
+      document.getElementById("bottomNav").style.display = "grid";
       if (showLobby) {
         document.getElementById("pickPanel").style.display = "none";
         document.getElementById("gamePanel").style.display = "none";
