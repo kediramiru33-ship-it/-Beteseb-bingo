@@ -910,6 +910,9 @@
     let audioCtx = null;
     let spokenQueue = new Set();
     let lastAnnouncedRound = null;
+    let audioQueue = [];
+    let isPlayingAudio = false;
+    let currentAudio = null;
 
     function getAudioCtx() {
       const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -930,41 +933,13 @@
         osc.type = "triangle";
         osc.frequency.setValueAtTime(740, ctx.currentTime);
         osc.frequency.exponentialRampToValueAtTime(980, ctx.currentTime + 0.12);
-        gain.gain.setValueAtTime(0.08, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+        gain.gain.setValueAtTime(0.06, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start();
-        osc.stop(ctx.currentTime + 0.19);
+        osc.stop(ctx.currentTime + 0.17);
       } catch (_) {}
-    }
-
-    let voicesLoaded = false;
-    let voiceRetryTimer = null;
-
-    function refreshVoices() {
-      if (!window.speechSynthesis) return [];
-      const list = speechSynthesis.getVoices() || [];
-      if (list.length) voicesLoaded = true;
-      return list;
-    }
-
-    if (window.speechSynthesis) {
-      speechSynthesis.onvoiceschanged = () => {
-        refreshVoices();
-      };
-      refreshVoices();
-    }
-
-    function pickBestVoice() {
-      const voices = refreshVoices();
-      return (
-        voices.find(v => /^am([_-]|$)/i.test(v.lang)) ||
-        voices.find(v => /amharic|ethiopia/i.test(v.name)) ||
-        voices.find(v => /^en[-_](US|GB|AU)/i.test(v.lang)) ||
-        voices[0] ||
-        null
-      );
     }
 
     function getLetterForNumber(n) {
@@ -975,58 +950,45 @@
       return "O";
     }
 
-    function speakText(text, isTest = false, fallbackEnglish = "") {
-      const hasTTS = !!(window.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined");
-      playChime();
-      if (!hasTTS) {
-        if (isTest) showToast("🔔 በዚህ መሳሪያ TTS የለም፤ chime ብቻ ይሰራል");
-        return;
-      }
+    function drainAudioQueue() {
+      if (isPlayingAudio || !voiceEnabled || !audioQueue.length) return;
+      const item = audioQueue.shift();
+      isPlayingAudio = true;
 
-      const runUtterance = (phrase, langOverride, voiceObj) => {
-        const utter = new SpeechSynthesisUtterance(phrase);
-        utter.lang = langOverride || (voiceObj && voiceObj.lang) || "en-US";
-        utter.rate = 0.88;
-        utter.pitch = 1.0;
-        utter.volume = 1.0;
-        if (voiceObj) utter.voice = voiceObj;
-        return utter;
+      const audio = new Audio(item.url);
+      currentAudio = audio;
+      audio.preload = "auto";
+
+      const done = () => {
+        if (currentAudio === audio) currentAudio = null;
+        isPlayingAudio = false;
+        drainAudioQueue();
       };
 
-      try {
-        if (isTest) speechSynthesis.cancel();
-        if (typeof tg !== "undefined" && tg && typeof tg.isClosingConfirmationEnabled === "boolean") {
-          // Keep WebApp active during audio call
+      audio.onended = done;
+      audio.onerror = () => {
+        playChime();
+        done();
+      };
+
+      audio.play().catch(() => {
+        playChime();
+        done();
+      });
+    }
+
+    function enqueueAudioUrl(url, clearFirst = false) {
+      if (!voiceEnabled) return;
+      if (clearFirst) {
+        audioQueue = [];
+        if (currentAudio) {
+          try { currentAudio.pause(); } catch (_) {}
+          currentAudio = null;
         }
-        const voice = pickBestVoice();
-        const hasAmharic = !!(voice && (/^am([_-]|$)/i.test(voice.lang) || /amharic/i.test(voice.name)));
-        const primaryPhrase = hasAmharic ? text : (fallbackEnglish || text);
-        const utter = runUtterance(primaryPhrase, hasAmharic ? "am-ET" : (voice ? voice.lang : "en-US"), voice);
-
-        utter.onerror = () => {
-          if (fallbackEnglish && fallbackEnglish !== primaryPhrase) {
-            try {
-              const fallbackUtter = runUtterance(fallbackEnglish, "en-US", null);
-              speechSynthesis.speak(fallbackUtter);
-              return;
-            } catch (_) {}
-          }
-          if (isTest) showToast("🔔 TTS በስልክ ላይ ተከልክሏል፤ chime ብቻ ተሰማ");
-        };
-
-        // Some Android WebViews pause speechSynthesis until resumed
-        if (speechSynthesis.paused && typeof speechSynthesis.resume === "function") {
-          speechSynthesis.resume();
-        }
-        speechSynthesis.speak(utter);
-
-        if (voiceRetryTimer) clearTimeout(voiceRetryTimer);
-        voiceRetryTimer = setTimeout(() => {
-          if (speechSynthesis.paused && typeof speechSynthesis.resume === "function") {
-            speechSynthesis.resume();
-          }
-        }, 120);
-      } catch (_) {}
+        isPlayingAudio = false;
+      }
+      audioQueue.push({ url });
+      drainAudioQueue();
     }
 
     function toggleVoice() {
@@ -1035,35 +997,18 @@
       btn.innerText = voiceEnabled ? "🔊" : "🔇";
       btn.style.background = voiceEnabled ? "#16a34a" : "#64748b";
       if (!voiceEnabled) {
-        if (window.speechSynthesis) speechSynthesis.cancel();
+        audioQueue = [];
+        if (currentAudio) {
+          try { currentAudio.pause(); } catch (_) {}
+          currentAudio = null;
+        }
+        isPlayingAudio = false;
         showToast("🔇 ድምፅ ተዘግቷል");
         return;
       }
       getAudioCtx();
-      const voice = pickBestVoice();
-      const hasAmharic = !!(voice && (/^am([_-]|$)/i.test(voice.lang) || /amharic/i.test(voice.name)));
-      speakText("ድምፅ ተከፍቷል", true, "Voice on. B 1");
-      showToast(hasAmharic ? "✅ የአማርኛ ድምፅ ጥሪ ተከፍቷል" : "🔊 የድምፅ ጥሪ ተከፍቷል (English TTS)");
-    }
-
-    function numberToAmharic(n) {
-      const ones = ["", "አንድ", "ሁለት", "ሶስት", "አራት", "አምስት", "ስድስት", "ሰባት", "ስምንት", "ዘጠኝ"];
-      const tens = {2:"ሃያ", 3:"ሰላሳ", 4:"አርባ", 5:"ሃምሳ", 6:"ስልሳ", 7:"ሰባ", 8:"ሰማንያ", 9:"ዘጠና"};
-      if (n <= 0 || n > 400) return String(n);
-      if (n < 10) return ones[n];
-      if (n === 10) return "አስር";
-      if (n < 20) return "አስራ " + ones[n - 10];
-      if (n < 100) {
-        const t = Math.floor(n / 10), r = n % 10;
-        return tens[t] + (r ? " " + ones[r] : "");
-      }
-      if (n === 100) return "መቶ";
-      if (n < 200) return "መቶ " + numberToAmharic(n - 100);
-      if (n === 200) return "ሁለት መቶ";
-      if (n < 300) return "ሁለት መቶ " + numberToAmharic(n - 200);
-      if (n === 300) return "ሶስት መቶ";
-      if (n < 400) return "ሶስት መቶ " + numberToAmharic(n - 300);
-      return "አራት መቶ";
+      enqueueAudioUrl("/api/tts?text=" + encodeURIComponent("ድምፅ ተከፍቷል"), true);
+      showToast("✅ የድምፅ ጥሪ ተከፍቷል");
     }
 
     function speakNewNumbers(numbers) {
@@ -1077,10 +1022,7 @@
       if (!fresh.length) return;
       fresh.slice(-2).forEach(n => {
         spokenQueue.add(n);
-        const letter = getLetterForNumber(n);
-        const amharicPhrase = `${letter} ${numberToAmharic(n)}`;
-        const englishPhrase = `${letter} ${n}`;
-        speakText(amharicPhrase, false, englishPhrase);
+        enqueueAudioUrl(`/api/tts?n=${encodeURIComponent(n)}`, false);
       });
       lastSpokenNumber = fresh[fresh.length - 1];
     }

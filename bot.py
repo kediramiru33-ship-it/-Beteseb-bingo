@@ -1,4 +1,6 @@
 import os
+import asyncio
+import hashlib
 import random
 import re
 import sqlite3
@@ -422,6 +424,87 @@ def home():
     if os.path.isfile(root_index):
         return send_from_directory(app.root_path, "index.html")
     return render_template("index.html")
+
+
+
+TTS_CACHE_DIR = "/tmp/tts_cache"
+os.makedirs(TTS_CACHE_DIR, exist_ok=True)
+tts_lock = threading.Lock()
+
+
+def _number_to_amharic_py(n):
+    ones = ["", "አንድ", "ሁለት", "ሶስት", "አራት", "አምስት", "ስድስት", "ሰባት", "ስምንት", "ዘጠኝ"]
+    tens = {2: "ሃያ", 3: "ሰላሳ", 4: "አርባ", 5: "ሃምሳ", 6: "ስልሳ", 7: "ሰባ", 8: "ሰማንያ", 9: "ዘጠና"}
+    if n <= 0 or n > 400:
+        return str(n)
+    if n < 10:
+        return ones[n]
+    if n == 10:
+        return "አስር"
+    if n < 20:
+        return "አስራ " + ones[n - 10]
+    if n < 100:
+        t, r = divmod(n, 10)
+        return tens[t] + (" " + ones[r] if r else "")
+    return str(n)
+
+
+def _synth_edge_tts_mp3(phrase, voice_name, out_path):
+    import edge_tts
+
+    async def _run():
+        communicate = edge_tts.Communicate(phrase, voice_name)
+        await communicate.save(out_path)
+
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(_run())
+    finally:
+        loop.close()
+
+
+@app.route('/api/tts')
+def api_tts():
+    n_raw = request.args.get("n")
+    text_raw = (request.args.get("text") or "").strip()
+    if n_raw is not None:
+        try:
+            n = int(n_raw)
+            letter = "B" if n <= 15 else "I" if n <= 30 else "N" if n <= 45 else "G" if n <= 60 else "O"
+            phrase = f"{letter} {_number_to_amharic_py(n)}"
+        except ValueError:
+            return jsonify({"ok": False, "error": "invalid number"}), 400
+    else:
+        if not text_raw:
+            return jsonify({"ok": False, "error": "missing text"}), 400
+        phrase = text_raw[:120]
+
+    voice_name = "am-ET-MekdesNeural"
+    cache_key = hashlib.sha256(f"{voice_name}:{phrase}".encode("utf-8")).hexdigest()
+    mp3_path = os.path.join(TTS_CACHE_DIR, f"{cache_key}.mp3")
+
+    with tts_lock:
+        if not os.path.isfile(mp3_path) or os.path.getsize(mp3_path) < 200:
+            tmp_path = mp3_path + ".tmp"
+            try:
+                _synth_edge_tts_mp3(phrase, voice_name, tmp_path)
+                os.replace(tmp_path, mp3_path)
+            except Exception:
+                try:
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+                except OSError:
+                    pass
+                # Fallback to English neural voice if Amharic neural voice is unavailable
+                try:
+                    fallback_voice = "en-US-JennyNeural"
+                    fallback_phrase = phrase if n_raw is None else f"{'B' if int(n_raw)<=15 else 'I' if int(n_raw)<=30 else 'N' if int(n_raw)<=45 else 'G' if int(n_raw)<=60 else 'O'} {int(n_raw)}"
+                    _synth_edge_tts_mp3(fallback_phrase, fallback_voice, tmp_path)
+                    os.replace(tmp_path, mp3_path)
+                except Exception as e:
+                    return jsonify({"ok": False, "error": str(e)}), 502
+
+    return send_from_directory(TTS_CACHE_DIR, f"{cache_key}.mp3", mimetype="audio/mpeg")
 
 
 @app.route('/api/state')
