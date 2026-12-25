@@ -255,20 +255,20 @@
     body.play-mode .pick-btn { min-width:0; min-height:51px; padding:7px 0; border-radius:11px; background:#383451; border:1px solid #595571; color:#fff; font-size:16px; font-weight:800; }
     body.play-mode .pick-btn.taken { background:#d94708; border-color:#f06420; color:#fff; }
     body.play-mode .pick-btn.mine { background:#f28a19; border-color:#ffb04a; color:#fff; box-shadow:0 0 0 2px rgba(255,145,75,.28); }
-    /* Before the game starts, show the player's selected card(s) below the 1-400 picker. */
-    #selectedCardsPreview { display:none; margin-top:14px; max-width:340px; margin-left:auto; margin-right:auto; }
-    #selectedCardsPreview .preview-title { color:#f8fafc; font-size:13px; font-weight:900; margin:4px 2px 9px; text-align:center; }
-    #selectedCardsPreview .player-card { margin-bottom:10px; background:rgba(32,32,58,.96); border:1px solid rgba(255,255,255,.12); border-radius:16px; padding:10px; }
-    #selectedCardsPreview .player-card .section-title { text-align:center; font-size:12px; margin:2px 0 7px; }
-    .cartela-pill { display:inline-block; background:#f28a19; color:#fff; font-weight:900; font-size:12px; letter-spacing:.5px; padding:4px 14px; border-radius:999px; margin:0 auto 8px; box-shadow:0 3px 10px rgba(242,138,25,.35); }
-    .cartela-pill-wrap { text-align:center; margin-top:-2px; margin-bottom:6px; }
+    /* Before the game starts, show the player's selected card(s) below the 1-400 picker at a compact, non-zoomed size. */
+    #selectedCardsPreview { display:none; margin-top:12px; max-width:250px; margin-left:auto; margin-right:auto; }
+    #selectedCardsPreview .preview-title { color:#cbd5e1; font-size:11px; font-weight:800; margin:2px 2px 7px; text-align:center; }
+    #selectedCardsPreview .player-card { margin-bottom:8px; background:rgba(32,32,58,.96); border:1px solid rgba(255,255,255,.12); border-radius:14px; padding:7px; }
+    #selectedCardsPreview .player-card .section-title { text-align:center; font-size:11px; margin:2px 0 5px; }
+    .cartela-pill { display:inline-block; background:#f28a19; color:#fff; font-weight:900; font-size:10px; letter-spacing:.4px; padding:3px 11px; border-radius:999px; margin:0 auto 5px; box-shadow:0 3px 10px rgba(242,138,25,.35); }
+    .cartela-pill-wrap { text-align:center; margin-top:-1px; margin-bottom:4px; }
 
-    #selectedCardsPreview .bingo-header, #selectedCardsPreview .bingo-board { gap:4px; }
-    #selectedCardsPreview .bingo-header div { padding:6px 0; font-size:12px; border-radius:6px; color:#fff; }
+    #selectedCardsPreview .bingo-header, #selectedCardsPreview .bingo-board { gap:3px; }
+    #selectedCardsPreview .bingo-header div { padding:4px 0; font-size:10px; border-radius:5px; color:#fff; }
     #selectedCardsPreview .bingo-header div:nth-child(1){background:#3989ed}#selectedCardsPreview .bingo-header div:nth-child(2){background:#5553e9}
     #selectedCardsPreview .bingo-header div:nth-child(3){background:#a52de8}#selectedCardsPreview .bingo-header div:nth-child(4){background:#20c76b}#selectedCardsPreview .bingo-header div:nth-child(5){background:#f28a19}
-    #selectedCardsPreview .cell { background:#fff; color:#15152a; border-radius:6px; font-size:clamp(12px,3.2vw,17px); }
-    #selectedCardsPreview .cell.free { background:#08bd8c; color:#fff; }
+    #selectedCardsPreview .cell { background:#fff; color:#15152a; border-radius:5px; font-size:12px; }
+    #selectedCardsPreview .cell.free { background:#08bd8c; color:#fff; font-size:11px; }
     body.play-mode .bottom-nav { display:grid !important; }
     body.play-mode #gamePanel { margin-top:12px; }
     .pick-toolbar button:active, body.play-mode .pick-btn:active { transform:scale(.97); }
@@ -276,15 +276,16 @@
 
     /* Live game layout: called-number board on the left, player cards on the right */
     body.play-mode #gamePanel { background:transparent; border:0; padding:0; margin-top:8px; }
-    .live-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:9px; align-items:start; }
-    .called-grid-panel { min-width:0; padding:8px; border-radius:17px; background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.09); }
-    .called-grid-head, .called-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
-    .called-grid-head { margin-bottom:7px; }
-    .called-grid-head div { text-align:center; padding:9px 0; border-radius:8px; color:white; font-weight:900; font-size:14px; }
+    .live-layout { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr); gap:9px; align-items:stretch; }
+    .called-grid-panel { min-width:0; padding:8px; border-radius:20px; background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.11); display:flex; flex-direction:column; }
+    .called-grid-head, .called-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; }
+    .called-grid-head { margin-bottom:6px; }
+    .called-grid-head div { text-align:center; padding:8px 0; border-radius:8px; color:white; font-weight:900; font-size:13px; }
     .called-grid-head div:nth-child(1){background:#3989ed}.called-grid-head div:nth-child(2){background:#5553e9}
     .called-grid-head div:nth-child(3){background:#a52de8}.called-grid-head div:nth-child(4){background:#20c76b}.called-grid-head div:nth-child(5){background:#f28a19}
-    .called-num { min-width:0; aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; border-radius:9px; background:#45415f; border:1px solid #625d7c; color:#fff; font-size:clamp(11px,2.7vw,16px); font-weight:800; }
-    .called-num.hit { background:#08bd8c; border-color:#28e0ae; color:#062b28; }
+    .called-grid { flex:1; align-content:space-between; }
+    .called-num { min-width:0; height:32px; display:flex; align-items:center; justify-content:center; border-radius:8px; background:#3a3654; border:1px solid rgba(255,255,255,.11); color:#f8fafc; font-size:12px; font-weight:800; }
+    .called-num.hit { background:#f28a19; border-color:#ffad4d; color:#fff; box-shadow:0 0 0 1px rgba(242,138,25,.35); }
     .live-right { min-width:0; display:flex; flex-direction:column; gap:9px; }
     .last-number-strip { min-height:42px; display:flex; justify-content:space-between; align-items:center; gap:5px; border-radius:16px; padding:7px 10px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.09); }
     .last-number-strip .recent-nums { margin:0; min-width:0; }
@@ -313,6 +314,35 @@
 
     #pickPanel, #gamePanel { display:none; }
     @media(max-height:700px) { .welcome { margin:48px 0 42px; } .stake-card { padding:36px 24px 42px; } .gold-line { margin:24px auto 34px; } .wallet-title { margin-top:38px; } }
+    .win-modal { position:fixed; inset:0; z-index:60; background:rgba(5,7,20,.82); backdrop-filter:blur(6px); display:none; align-items:center; justify-content:center; padding:16px; overflow-y:auto; }
+    .win-modal.open { display:flex; }
+    .win-card { width:100%; max-width:390px; background:linear-gradient(180deg,#231d3d 0%,#141328 100%); border:1px solid rgba(255,255,255,.14); border-radius:28px; padding:22px 18px 20px; box-shadow:0 24px 60px rgba(0,0,0,.55); color:#fff; }
+    .win-crown { text-align:center; font-size:34px; line-height:1; margin-bottom:6px; }
+    .win-title { text-align:center; font-size:28px; font-weight:1000; letter-spacing:.5px; color:#fff; }
+    .win-sub { text-align:center; margin-top:6px; color:#facc15; font-size:13px; font-weight:900; letter-spacing:1px; }
+    .win-players { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin:14px 0 16px; }
+    .win-player-chip { min-width:98px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); border-radius:14px; padding:8px 10px; text-align:center; }
+    .win-player-chip strong { display:block; font-size:13px; font-weight:800; color:#f8fafc; }
+    .win-player-chip span { display:block; font-size:11px; font-weight:700; color:#facc15; margin-top:2px; }
+    .win-view-label { text-align:center; font-size:11px; font-weight:900; letter-spacing:2px; color:#f59e0b; margin-bottom:10px; }
+    .win-board-wrap { background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.09); border-radius:20px; padding:10px; }
+    .win-header, .win-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; }
+    .win-header { margin-bottom:6px; }
+    .win-header div { text-align:center; padding:8px 0; border-radius:8px; color:#fff; font-weight:900; font-size:13px; }
+    .win-header div:nth-child(1){background:#3989ed}
+    .win-header div:nth-child(2){background:#5553e9}
+    .win-header div:nth-child(3){background:#a52de8}
+    .win-header div:nth-child(4){background:#20c76b}
+    .win-header div:nth-child(5){background:#f28a19}
+    .win-cell { aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; border-radius:10px; background:#fff; color:#15152a; font-size:17px; font-weight:900; }
+    .win-cell.free { background:#08bd8c; color:#fff; }
+    .win-cell.hit { background:#08bd8c; color:#fff; box-shadow:0 0 0 2px rgba(8,189,140,.35); }
+    .win-cell.called-only { background:#f28a19; color:#fff; }
+    .win-footer { margin-top:16px; text-align:center; }
+    .win-countdown-text { font-size:12px; font-weight:800; letter-spacing:1.4px; color:#cbd5e1; margin-bottom:8px; }
+    .win-progress { height:7px; width:100%; border-radius:999px; background:rgba(255,255,255,.12); overflow:hidden; }
+    .win-progress > div { height:100%; width:100%; background:linear-gradient(90deg,#f59e0b,#f97316); transition:width .4s linear; }
+    .win-close-btn { margin-top:14px; width:100%; border:0; border-radius:14px; padding:11px; background:rgba(255,255,255,.12); color:#fff; font-weight:800; font-size:13px; cursor:pointer; }
   </style>
 </head>
 <body>
@@ -386,6 +416,13 @@
   </div>
 
   <div class="panel" id="gamePanel" style="display:none;">
+    <div class="pick-stats" id="liveStatsStrip" style="grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:10px;">
+      <div class="pick-stat"><small>ROUND</small><strong id="liveRoundId">#1</strong></div>
+      <div class="pick-stat"><small>PLAYERS</small><strong id="livePlayers">0</strong></div>
+      <div class="pick-stat"><small>BET</small><strong id="liveBet">10</strong></div>
+      <div class="pick-stat"><small>DERASH</small><strong id="liveDerash">0</strong></div>
+      <div class="pick-stat timer"><small>CALLED</small><strong id="liveCalled">0</strong></div>
+    </div>
     <div class="live-layout">
       <div class="called-grid-panel">
         <div class="called-grid-head"><div>B</div><div>I</div><div>N</div><div>G</div><div>O</div></div>
@@ -410,6 +447,25 @@
       <button onclick="toggleAuto()" class="automatic-bottom" id="automaticBottomBtn" style="margin:0;padding:14px 3px;">AUTOMATIC</button>
     </div>
     <div style="text-align:center;color:#86efac;font-weight:800;padding:10px;">🏆 BINGO ሲሞላ ቦቱ በራሱ ያሸንፋል!</div>
+  </div>
+
+  <div class="win-modal" id="winModal" onclick="if(event.target===this) closeWinModal()">
+    <div class="win-card">
+      <div class="win-crown">👑</div>
+      <div class="win-title">🎉 BINGO! 🎉</div>
+      <div class="win-sub" id="winSub">🏆 1 PLAYER WON!</div>
+      <div class="win-players" id="winPlayers"></div>
+      <div class="win-view-label" id="winViewLabel">WINNING CARTEL VIEW</div>
+      <div class="win-board-wrap">
+        <div class="win-header"><div>B</div><div>I</div><div>N</div><div>G</div><div>O</div></div>
+        <div class="win-grid" id="winGrid"></div>
+      </div>
+      <div class="win-footer">
+        <div class="win-countdown-text" id="winCountdownText">STARTING IN 6S</div>
+        <div class="win-progress"><div id="winProgressBar"></div></div>
+        <button class="win-close-btn" type="button" onclick="closeWinModal()">CONTINUE</button>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -629,6 +685,98 @@
       }
     }
 
+    let dismissedWinRoundId = null;
+
+    function closeWinModal() {
+      if (state && state.last_round_summary) {
+        dismissedWinRoundId = state.last_round_summary.round_id;
+      }
+      document.getElementById("winModal").classList.remove("open");
+    }
+
+    function getWinningLineCells(card, calledSet) {
+      const cols = ["B", "I", "N", "G", "O"];
+      const marked = Array.from({ length: 5 }, (_, r) =>
+        cols.map((c) => card[c][r] === "FREE" || calledSet.has(Number(card[c][r])))
+      );
+      const winCoords = new Set();
+      for (let i = 0; i < 5; i++) {
+        if (marked[i].every(Boolean)) {
+          for (let c = 0; c < 5; c++) winCoords.add(`${i},${c}`);
+        }
+        if (marked.every((row) => row[i])) {
+          for (let r = 0; r < 5; r++) winCoords.add(`${r},${i}`);
+        }
+      }
+      if ([0, 1, 2, 3, 4].every((i) => marked[i][i])) {
+        for (let i = 0; i < 5; i++) winCoords.add(`${i},${i}`);
+      }
+      if ([0, 1, 2, 3, 4].every((i) => marked[i][4 - i])) {
+        for (let i = 0; i < 5; i++) winCoords.add(`${i},${4 - i}`);
+      }
+      return winCoords;
+    }
+
+    function renderWinModal() {
+      const modal = document.getElementById("winModal");
+      const summary = state && state.last_round_summary;
+      if (!summary || !summary.winners || !summary.winners.length || summary.round_id === dismissedWinRoundId) {
+        modal.classList.remove("open");
+        return;
+      }
+      const remaining = Math.max(0, Number(summary.remaining_seconds ?? 0));
+      if (remaining <= 0 && state.status !== "waiting") {
+        modal.classList.remove("open");
+        return;
+      }
+
+      const winners = summary.winners;
+      document.getElementById("winSub").innerText = `🏆 ${winners.length} ${winners.length === 1 ? "PLAYER" : "PLAYERS"} WON!`;
+
+      const playersEl = document.getElementById("winPlayers");
+      playersEl.innerHTML = winners.map((w) =>
+        `<div class="win-player-chip"><strong>${w.name}</strong><span>ID #${w.card_num} • ${Number(w.prize).toFixed(2)} ብር</span></div>`
+      ).join("");
+
+      const firstWinner = winners[0];
+      const card = firstWinner.card;
+      const calledSet = new Set((summary.called || []).map(Number));
+      document.getElementById("winViewLabel").innerText = `WINNING CARTEL #${firstWinner.card_num} VIEW`;
+
+      const grid = document.getElementById("winGrid");
+      grid.innerHTML = "";
+      if (card) {
+        const winCoords = getWinningLineCells(card, calledSet);
+        const cols = ["B", "I", "N", "G", "O"];
+        for (let r = 0; r < 5; r++) {
+          for (let ci = 0; ci < cols.length; ci++) {
+            const c = cols[ci];
+            const val = card[c][r];
+            const cell = document.createElement("div");
+            cell.className = "win-cell";
+            if (val === "FREE") {
+              cell.classList.add("free");
+              cell.innerText = "★";
+            } else {
+              cell.innerText = val;
+              if (winCoords.has(`${r},${ci}`)) {
+                cell.classList.add("hit");
+              } else if (calledSet.has(Number(val))) {
+                cell.classList.add("called-only");
+              }
+            }
+            grid.appendChild(cell);
+          }
+        }
+      }
+
+      const totalSec = Math.max(1, Number(summary.total_seconds || 6));
+      const pct = Math.max(0, Math.min(100, (remaining / totalSec) * 100));
+      document.getElementById("winCountdownText").innerText = remaining > 0 ? `STARTING IN ${remaining}S` : "NEW ROUND READY";
+      document.getElementById("winProgressBar").style.width = `${pct}%`;
+      modal.classList.add("open");
+    }
+
     function render() {
       if (!state) return;
       if (state.status === "playing" && state.my_card) showLobby = false;
@@ -661,6 +809,7 @@
       document.querySelector(".stats").style.display = "none";
       document.getElementById("winnerBox").style.display = showLobby ? "none" : (state.last_winner ? "block" : "none");
       document.getElementById("bottomNav").style.display = "grid";
+      renderWinModal();
       if (showLobby) {
         document.getElementById("pickPanel").style.display = "none";
         document.getElementById("gamePanel").style.display = "none";
@@ -674,6 +823,12 @@
         if (cardNumEl) cardNumEl.innerText = (state.my_card_nums || []).join(", #");
         const statusEl = document.getElementById("statusText");
         if (statusEl) statusEl.innerText = "ጨዋታው እየተካሄደ ነው";
+        const roundNum = state.last_round_summary ? (state.last_round_summary.round_id + 1) : 1;
+        document.getElementById("liveRoundId").innerText = `#${roundNum}`;
+        document.getElementById("livePlayers").innerText = Number(state.players_count ?? 0);
+        document.getElementById("liveBet").innerText = Number(state.entry_fee ?? 10).toFixed(0);
+        document.getElementById("liveDerash").innerText = Number(state.prize ?? 0).toFixed(0);
+        document.getElementById("liveCalled").innerText = (state.called || []).length;
         document.getElementById("lastBall").innerText = state.last_drawn_label || "--";
         document.getElementById("autoToggleBtn").classList.toggle("on", !!state.auto_mark_enabled);
         document.getElementById("autoToggleBtn").innerHTML = "<span></span>";
@@ -682,7 +837,12 @@
         renderBoard();
 
         const recent = document.getElementById("recentNums");
-        recent.innerHTML = state.called.slice(-10).reverse().map(x => `<span class="mini-ball">${x}</span>`).join("");
+        recent.innerHTML = state.called.slice(-4).reverse().map((x, idx) => {
+          const letter = x <= 15 ? "B" : x <= 30 ? "I" : x <= 45 ? "N" : x <= 60 ? "G" : "O";
+          const colors = ["#9333ea", "#0891b2", "#16a34a", "#d97706"];
+          const bg = colors[idx % colors.length];
+          return `<span class="mini-ball" style="background:${bg};color:#fff;">${letter}-${x}</span>`;
+        }).join("");
       } else {
         document.getElementById("pickPanel").style.display = "block";
         document.getElementById("gamePanel").style.display = "none";
@@ -699,7 +859,10 @@
       });
       const data = await res.json();
       showToast(data.message);
-      fetchState();
+      document.addEventListener("pointerdown", () => {
+      if (voiceEnabled) getAudioCtx();
+    }, { passive: true });
+    fetchState();
     }
 
     async function toggleAuto() {
@@ -719,29 +882,87 @@
       fetchState();
     }
 
-    function toggleVoice() {
-      if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") {
-        showToast("❌ የድምፅ አገልግሎት በዚህ Browser አይደገፍም።");
+    let audioCtx = null;
+    let spokenQueue = new Set();
+    let lastAnnouncedRound = null;
+
+    function getAudioCtx() {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playChime() {
+      try {
+        const ctx = getAudioCtx();
+        if (!ctx) return;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(740, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(980, ctx.currentTime + 0.12);
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.19);
+      } catch (_) {}
+    }
+
+    function pickBestVoice() {
+      if (!window.speechSynthesis) return null;
+      const voices = speechSynthesis.getVoices() || [];
+      return (
+        voices.find(v => /^am([_-]|$)/i.test(v.lang)) ||
+        voices.find(v => /^en[-_](US|GB)/i.test(v.lang)) ||
+        voices[0] ||
+        null
+      );
+    }
+
+    function speakText(text, isTest = false) {
+      const hasTTS = !!(window.speechSynthesis && typeof SpeechSynthesisUtterance !== "undefined");
+      playChime();
+      if (!hasTTS) {
+        if (isTest) showToast("🔔 የማሳወቂያ ድምፅ ብቻ ይሰራል (Browser TTS የለም)");
         return;
       }
+      try {
+        if (isTest) speechSynthesis.cancel();
+        const voice = pickBestVoice();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = (voice && voice.lang) ? voice.lang : "en-US";
+        utter.rate = 0.92;
+        utter.pitch = 1.0;
+        utter.volume = 1.0;
+        if (voice) utter.voice = voice;
+        utter.onerror = () => {
+          if (isTest) showToast("🔔 የድምፅ chime ተከፍቷል፤ TTS በስልክ ላይ ዝግ ነው");
+        };
+        speechSynthesis.speak(utter);
+      } catch (_) {}
+    }
+
+    function toggleVoice() {
       voiceEnabled = !voiceEnabled;
       const btn = document.getElementById("voiceToggleBtn");
       btn.innerText = voiceEnabled ? "🔊" : "🔇";
       btn.style.background = voiceEnabled ? "#16a34a" : "#64748b";
       if (!voiceEnabled) {
-        speechSynthesis.cancel();
+        if (window.speechSynthesis) speechSynthesis.cancel();
+        showToast("🔇 ድምፅ ተዘግቷል");
         return;
       }
-      speechSynthesis.cancel();
-      const test = new SpeechSynthesisUtterance("አንድ ሁለት ሶስት");
-      test.lang = "am-ET";
-      test.rate = 0.82;
-      const voices = speechSynthesis.getVoices();
-      const amharicVoice = voices.find(v => /^am([_-]|$)/i.test(v.lang));
-      if (amharicVoice) test.voice = amharicVoice;
-      test.onerror = () => showToast("⚠️ የድምፅ ችግር አለ፤ የስልክ TTS ቅንብርን ያረጋግጡ።");
-      test.onstart = () => showToast(amharicVoice ? "✅ ድምፅ ተከፍቷል" : "🔊 ድምፅ ተከፍቷል፤ የአማርኛ ድምፅ ካልተጫነ አጠራሩ ሊለያይ ይችላል።");
-      speechSynthesis.speak(test);
+      getAudioCtx();
+      const voice = pickBestVoice();
+      const hasAmharic = !!(voice && /^am([_-]|$)/i.test(voice.lang));
+      speakText(hasAmharic ? "ድምፅ ተከፍቷል" : "Voice enabled", true);
+      showToast(hasAmharic ? "✅ የአማርኛ ድምፅ ተከፍቷል" : "🔊 ድምፅ ተከፍቷል (English/Chime fallback)");
     }
 
     function numberToAmharic(n) {
@@ -765,28 +986,23 @@
     }
 
     function speakNewNumbers(numbers) {
-      if (!voiceEnabled || !window.speechSynthesis || !numbers.length) return;
-      const latest = numbers[numbers.length - 1];
-      if (lastSpokenNumber === null) {
-        lastSpokenNumber = latest;
-        return;
+      if (!voiceEnabled || !Array.isArray(numbers) || !numbers.length) return;
+      const currentRound = state && state.last_round_summary ? state.last_round_summary.round_id : 0;
+      if (lastAnnouncedRound !== currentRound || numbers.length === 1 && spokenQueue.size > 10) {
+        spokenQueue.clear();
+        lastAnnouncedRound = currentRound;
       }
-      const oldIndex = numbers.indexOf(lastSpokenNumber);
-      if (oldIndex < 0) {
-        lastSpokenNumber = latest;
-        return;
-      }
-      const fresh = numbers.slice(oldIndex + 1);
-      fresh.forEach(n => {
-        const utterance = new SpeechSynthesisUtterance(numberToAmharic(Number(n)));
-        utterance.lang = "am-ET";
-        utterance.rate = 0.82;
-        const voices = speechSynthesis.getVoices();
-        const amharicVoice = voices.find(v => /^am([_-]|$)/i.test(v.lang));
-        if (amharicVoice) utterance.voice = amharicVoice;
-        speechSynthesis.speak(utterance);
+      const fresh = numbers.map(Number).filter(n => !spokenQueue.has(n));
+      if (!fresh.length) return;
+      const voice = pickBestVoice();
+      const hasAmharic = !!(voice && /^am([_-]|$)/i.test(voice.lang));
+      fresh.slice(-3).forEach(n => {
+        spokenQueue.add(n);
+        const letter = n <= 15 ? "B" : n <= 30 ? "I" : n <= 45 ? "N" : n <= 60 ? "G" : "O";
+        const phrase = hasAmharic ? `${letter} ${numberToAmharic(n)}` : `${letter} ${n}`;
+        speakText(phrase, false);
       });
-      lastSpokenNumber = latest;
+      lastSpokenNumber = fresh[fresh.length - 1];
     }
 
     async function claimBingo() {
