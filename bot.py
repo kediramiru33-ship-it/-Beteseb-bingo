@@ -277,6 +277,8 @@ def create_400_cards():
 ALL_CARDS = create_400_cards()
 
 room_lock = threading.Lock()
+draw_worker_lock = threading.Lock()
+draw_worker = None
 room = {
     "status": "waiting",
     "players": {},
@@ -358,45 +360,73 @@ def begin_game_after_countdown():
                 room["pool"] = list(range(1, 76))
                 room["last_winner"] = None
                 random.shuffle(room["pool"])
-                threading.Thread(target=auto_draw_numbers, daemon=True).start()
+                start_auto_draw_worker()
                 return
         time.sleep(min(1, max(0.1, remaining)))
 
 
+def start_auto_draw_worker():
+    """Ensure exactly one live number-calling worker is running."""
+    global draw_worker
+    with draw_worker_lock:
+        if draw_worker is not None and draw_worker.is_alive():
+            return
+        draw_worker = threading.Thread(
+            target=auto_draw_numbers,
+            name="bingo-auto-draw",
+            daemon=True,
+        )
+        draw_worker.start()
+
+
 def auto_draw_numbers():
+    """Call one new bingo number every four seconds while a round is live."""
     while True:
-        drawn = None
-        with room_lock:
-            if room["status"] != "playing":
-                break
-            if not room.get("auto_draw_enabled", True):
-                drawn = None
-            elif not room["pool"]:
-                break
-            else:
+        try:
+            with room_lock:
+                if room["status"] != "playing":
+                    return
+
+                # Number calling is independent of each player's AUTO MARK setting.
+                if not room.get("pool"):
+                    room["status"] = "waiting"
+                    for pid, player in list(room["players"].items()):
+                        refund = ENTRY_FEE * len(player.get("card_nums", []))
+                        update_balance(pid, refund)
+                        try:
+                            bot.send_message(
+                                pid,
+                                f"⚠️ ያለ አሸናፊ ስላለቀ የመመዝገቢያ {refund} ብርዎ ተመልሶልዎታል።"
+                            )
+                        except Exception as notify_error:
+                            print(f"Bingo refund notification failed for {pid}: {notify_error}")
+                    room["players"].clear()
+                    room["taken_cards"].clear()
+                    room["pot"] = 0.0
+                    room["countdown_end"] = None
+                    return
+
                 drawn = room["pool"].pop()
                 room["called"].append(drawn)
+
                 for player in room["players"].values():
                     if player.get("auto_mark_enabled", True):
-                        player.setdefault("marked", []).append(drawn)
-                for winner_id in list(room["players"].keys()):
-                    if finish_round(winner_id):
-                        break
-        time.sleep(0.5 if drawn is None else 4)
+                        marked = player.setdefault("marked", [])
+                        if drawn not in marked:
+                            marked.append(drawn)
 
-    with room_lock:
-        if room["status"] == "playing":
-            room["status"] = "waiting"
-            for pid in list(room["players"].keys()):
-                update_balance(pid, ENTRY_FEE * len(room["players"][pid].get("card_nums", [])))
-                try:
-                    bot.send_message(pid, f"⚠️ ያለ አሸናፊ ስላለቀ የመመዝገቢያ {ENTRY_FEE} ብርዎ ተመልሶልዎታል።")
-                except Exception:
-                    pass
-            room["players"].clear()
-            room["taken_cards"].clear()
-            room["pot"] = 0.0
-            room["countdown_end"] = None
+                for winner_id in list(room["players"].keys()):
+                    result = finish_round(winner_id)
+                    if result:
+                        print(f"Bingo winner: user={winner_id}, number={drawn}")
+                        break
+
+            print(f"Bingo number called: {num_label(drawn)}")
+            time.sleep(4)
+
+        except Exception as exc:
+            print(f"Auto-draw worker error: {type(exc).__name__}: {exc}")
+            time.sleep(1)
 
 
 @app.route('/')
@@ -412,6 +442,11 @@ def api_state():
     user_id = int(request.args.get("user_id", 0))
     name = request.args.get("name", "")
     play_wallet, main_wallet = get_wallets(user_id, name) if user_id else (0.0, 0.0)
+    # Recover automatically if the draw worker stopped unexpectedly.
+    with room_lock:
+        should_start_draw = room["status"] == "playing"
+    if should_start_draw:
+        start_auto_draw_worker()
     with room_lock:
         my_player = room["players"].get(user_id)
         my_card_nums = my_player["card_nums"] if my_player else []
