@@ -380,7 +380,6 @@
     <div id="countdownText" style="margin-bottom:10px;color:#facc15;font-weight:800;"></div>
     <div class="card-grid-pick" id="pickGrid"></div>
     <div id="selectedCardsPreview"></div>
-
   </div>
 
   <div class="panel" id="gamePanel" style="display:none;">
@@ -423,6 +422,8 @@
     let lastSpokenNumber = null;
     let showLobby = true;
     let activeNav = "GAME";
+    let isFetching = false;
+
     if (window.speechSynthesis) {
       speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
       speechSynthesis.getVoices();
@@ -479,10 +480,19 @@
     function closeInfo() { document.getElementById("infoModal").classList.remove("open"); }
 
     async function fetchState() {
-      const res = await fetch(`/api/state?user_id=${user.id}&name=${encodeURIComponent(user.first_name || "Player")}`);
-      state = await res.json();
-      render();
-      speakNewNumbers(state.called || []);
+      if (isFetching) return;
+      isFetching = true;
+      try {
+        const res = await fetch(`/api/state?user_id=${user.id}&name=${encodeURIComponent(user.first_name || "Player")}`);
+        if (!res.ok) return;
+        state = await res.json();
+        render();
+        speakNewNumbers(state.called || []);
+      } catch (e) {
+        console.error("State fetch error:", e);
+      } finally {
+        isFetching = false;
+      }
     }
 
     function renderPickGrid() {
@@ -614,6 +624,7 @@
     }
 
     function render() {
+      if (!state) return;
       if (state.status === "playing" && state.my_card) showLobby = false;
       document.getElementById("balance").innerText = `🎮 Play: ${(state.play_wallet ?? state.balance).toFixed(2)} | 🏦 Main: ${(state.main_wallet ?? 0).toFixed(2)} ብር`;
       document.getElementById("homeWallet").innerText = (state.play_wallet ?? state.balance ?? 0).toFixed(2);
@@ -653,9 +664,10 @@
       if (state.status === "playing" && state.my_card) {
         document.getElementById("pickPanel").style.display = "none";
         document.getElementById("gamePanel").style.display = "block";
-        document.getElementById("myCardNum").innerText = state.my_card_num;
-        document.getElementById("statusText").innerText = "ጨዋታው እየተካሄደ ነው";
-        document.getElementById("myCardNum").innerText = (state.my_card_nums || []).join(", #");
+        const cardNumEl = document.getElementById("myCardNum");
+        if (cardNumEl) cardNumEl.innerText = (state.my_card_nums || []).join(", #");
+        const statusEl = document.getElementById("statusText");
+        if (statusEl) statusEl.innerText = "ጨዋታው እየተካሄደ ነው";
         document.getElementById("lastBall").innerText = state.last_drawn_label || "--";
         document.getElementById("autoToggleBtn").classList.toggle("on", !!state.auto_mark_enabled);
         document.getElementById("autoToggleBtn").innerHTML = "<span></span>";
@@ -666,8 +678,6 @@
         const recent = document.getElementById("recentNums");
         recent.innerHTML = state.called.slice(-10).reverse().map(x => `<span class="mini-ball">${x}</span>`).join("");
       } else {
-        // Card selection/countdown phase: show ONLY the 1-400 picker.
-        // Live-game controls and selected bingo boards appear after the game starts.
         document.getElementById("pickPanel").style.display = "block";
         document.getElementById("gamePanel").style.display = "none";
         renderPickGrid();
@@ -716,7 +726,6 @@
         speechSynthesis.cancel();
         return;
       }
-      // User tap unlocks speech playback in many Android/Telegram WebViews.
       speechSynthesis.cancel();
       const test = new SpeechSynthesisUtterance("አንድ ሁለት ሶስት");
       test.lang = "am-ET";
