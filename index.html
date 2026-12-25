@@ -254,7 +254,18 @@
     body.play-mode .card-grid-pick { grid-template-columns:repeat(8,minmax(0,1fr)); gap:6px; max-height:58vh; min-height:48vh; overflow-y:auto; padding:4px; margin:0; scrollbar-width:thin; }
     body.play-mode .pick-btn { min-width:0; min-height:51px; padding:7px 0; border-radius:11px; background:#383451; border:1px solid #595571; color:#fff; font-size:16px; font-weight:800; }
     body.play-mode .pick-btn.taken { background:#d94708; border-color:#f06420; color:#fff; }
-    body.play-mode .pick-btn.mine { background:#d94708; border-color:#ff8a3d; color:#fff; box-shadow:0 0 0 1px rgba(255,145,75,.25); }
+    body.play-mode .pick-btn.mine { background:#f28a19; border-color:#ffb04a; color:#fff; box-shadow:0 0 0 2px rgba(255,145,75,.28); }
+    /* Before the game starts, show the player's selected card(s) below the 1-400 picker. */
+    #selectedCardsPreview { display:none; margin-top:12px; }
+    #selectedCardsPreview .preview-title { color:#f8fafc; font-size:13px; font-weight:900; margin:4px 2px 9px; }
+    #selectedCardsPreview .player-card { margin-bottom:9px; background:rgba(32,32,58,.96); border:1px solid rgba(255,255,255,.12); border-radius:15px; padding:8px; }
+    #selectedCardsPreview .player-card .section-title { text-align:center; font-size:12px; margin:2px 0 7px; }
+    #selectedCardsPreview .bingo-header, #selectedCardsPreview .bingo-board { gap:4px; }
+    #selectedCardsPreview .bingo-header div { padding:6px 0; font-size:12px; border-radius:6px; color:#fff; }
+    #selectedCardsPreview .bingo-header div:nth-child(1){background:#3989ed}#selectedCardsPreview .bingo-header div:nth-child(2){background:#5553e9}
+    #selectedCardsPreview .bingo-header div:nth-child(3){background:#a52de8}#selectedCardsPreview .bingo-header div:nth-child(4){background:#20c76b}#selectedCardsPreview .bingo-header div:nth-child(5){background:#f28a19}
+    #selectedCardsPreview .cell { background:#fff; color:#15152a; border-radius:6px; font-size:clamp(12px,3.2vw,17px); }
+    #selectedCardsPreview .cell.free { background:#08bd8c; color:#fff; }
     body.play-mode .bottom-nav { display:grid !important; }
     body.play-mode #gamePanel { margin-top:12px; }
     .pick-toolbar button:active, body.play-mode .pick-btn:active { transform:scale(.97); }
@@ -368,6 +379,7 @@
     <div id="selectedCards" style="margin-bottom:10px;color:#86efac;font-weight:700;">የመረጧቸው፦ 0/3</div>
     <div id="countdownText" style="margin-bottom:10px;color:#facc15;font-weight:800;"></div>
     <div class="card-grid-pick" id="pickGrid"></div>
+    <div id="selectedCardsPreview"></div>
 
   </div>
 
@@ -491,6 +503,55 @@
       }
     }
 
+    function renderSelectedCardsPreview() {
+      const preview = document.getElementById("selectedCardsPreview");
+      if (!preview) return;
+      preview.innerHTML = "";
+      const cards = state.my_cards || (state.my_card ? [state.my_card] : []);
+      const cardNums = state.my_card_nums || (state.my_card_num ? [state.my_card_num] : []);
+      if (!cards.length) {
+        preview.style.display = "none";
+        return;
+      }
+      preview.style.display = "block";
+      const title = document.createElement("div");
+      title.className = "preview-title";
+      title.innerText = `የመረጥካቸው ካርቴላዎች (${cards.length}/3)`;
+      preview.appendChild(title);
+      const cols = ["B", "I", "N", "G", "O"];
+      cards.forEach((card, cardIndex) => {
+        const wrap = document.createElement("div");
+        wrap.className = "player-card";
+        const heading = document.createElement("div");
+        heading.className = "section-title";
+        heading.innerText = `CARTELA # ${cardNums[cardIndex] || "-"}`;
+        wrap.appendChild(heading);
+        const header = document.createElement("div");
+        header.className = "bingo-header";
+        header.innerHTML = "<div>B</div><div>I</div><div>N</div><div>G</div><div>O</div>";
+        wrap.appendChild(header);
+        const grid = document.createElement("div");
+        grid.className = "bingo-board";
+        grid.style.marginTop = "4px";
+        for (let r = 0; r < 5; r++) {
+          for (const c of cols) {
+            const cell = document.createElement("div");
+            cell.className = "cell";
+            const value = card[c][r];
+            if (value === "FREE") {
+              cell.classList.add("free");
+              cell.innerText = "★";
+            } else {
+              cell.innerText = value;
+            }
+            grid.appendChild(cell);
+          }
+        }
+        wrap.appendChild(grid);
+        preview.appendChild(wrap);
+      });
+    }
+
     function renderBoard() {
       const board = document.getElementById("bingoBoard");
       board.innerHTML = "";
@@ -605,19 +666,12 @@
         const recent = document.getElementById("recentNums");
         recent.innerHTML = state.called.slice(-10).reverse().map(x => `<span class="mini-ball">${x}</span>`).join("");
       } else {
+        // Card selection/countdown phase: show ONLY the 1-400 picker.
+        // Live-game controls and selected bingo boards appear after the game starts.
         document.getElementById("pickPanel").style.display = "block";
-        document.getElementById("gamePanel").style.display = state.my_card ? "block" : "none";
-        if (state.my_card) {
-          document.getElementById("myCardNum").innerText = (state.my_card_nums || []).join(", #");
-          document.getElementById("statusText").innerText = "ጨዋታ እስኪጀመር ይጠብቁ...";
-          document.getElementById("lastBall").innerText = "--";
-          document.getElementById("autoToggleBtn").classList.toggle("on", !!state.auto_mark_enabled);
-          document.getElementById("autoToggleBtn").innerHTML = "<span></span>";
-          document.getElementById("automaticBottomBtn").style.opacity = state.auto_mark_enabled ? "1" : ".55";
-          renderCalledGrid();
-          renderBoard();
-        }
+        document.getElementById("gamePanel").style.display = "none";
         renderPickGrid();
+        renderSelectedCardsPreview();
       }
     }
 
