@@ -525,21 +525,53 @@ def api_tts():
 
 def _prewarm_bingo_tts():
     start_phrase = "ጨዋታው ተጀምሯል"
-
-        start_key = hashlib.sha256(f"am-ET-AmehaNeural:{start_phrase}".encode("utf-8")).hexdigest()
-        start_mp3 = os.path.join(TTS_CACHE_DIR, f"{start_key}.mp3")
-        if not os.path.isfile(start_mp3) or os.path.getsize(start_mp3) < 200:
-            tmp_start = start_mp3 + ".tmp"
-            with tts_lock:
+    start_key = hashlib.sha256(f"am-ET-AmehaNeural:{start_phrase}".encode("utf-8")).hexdigest()
+    start_mp3 = os.path.join(TTS_CACHE_DIR, f"{start_key}.mp3")
+    if not os.path.isfile(start_mp3) or os.path.getsize(start_mp3) < 200:
+        tmp_start = start_mp3 + ".tmp"
+        with tts_lock:
+            try:
+                _synth_edge_tts_mp3(start_phrase, "am-ET-AmehaNeural", tmp_start)
+                os.replace(tmp_start, start_mp3)
+            except Exception:
                 try:
-                    _synth_edge_tts_mp3(start_phrase, "am-ET-AmehaNeural", tmp_start)
-                    os.replace(tmp_start, start_mp3)
+                    if os.path.exists(tmp_start):
+                        os.remove(tmp_start)
+                except OSError:
+                    pass
+
+    for num in range(1, 76):
+        phrase = _bingo_phrase_amharic(num)
+        letter = "B" if num <= 15 else "I" if num <= 30 else "N" if num <= 45 else "G" if num <= 60 else "O"
+        voice_name = "am-ET-AmehaNeural"
+        cache_key = hashlib.sha256(f"{voice_name}:{phrase}".encode("utf-8")).hexdigest()
+        mp3_path = os.path.join(TTS_CACHE_DIR, f"{cache_key}.mp3")
+        if os.path.isfile(mp3_path) and os.path.getsize(mp3_path) >= 200:
+            continue
+        tmp_path = mp3_path + ".tmp"
+        with tts_lock:
+            if os.path.isfile(mp3_path) and os.path.getsize(mp3_path) >= 200:
+                continue
+            try:
+                _synth_edge_tts_mp3(phrase, voice_name, tmp_path)
+                os.replace(tmp_path, mp3_path)
+            except Exception:
+                try:
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+                except OSError:
+                    pass
+                try:
+                    _synth_edge_tts_mp3(f"{letter} {num}", "en-US-GuyNeural", tmp_path)
+                    os.replace(tmp_path, mp3_path)
                 except Exception:
                     try:
-                        if os.path.exists(tmp_start):
-                            os.remove(tmp_start)
+                        if os.path.exists(tmp_path):
+                            os.remove(tmp_path)
                     except OSError:
                         pass
+        time.sleep(0.05)
+
     for num in range(1, 76):
         phrase = _bingo_phrase_amharic(num)
         voice_name = "am-ET-AmehaNeural"
