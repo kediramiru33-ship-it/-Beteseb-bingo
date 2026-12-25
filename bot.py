@@ -326,7 +326,7 @@ def finish_round(winner_id):
     update_main_wallet(winner_id, prize)
     update_main_wallet(ADMIN_ID, house_profit)
     room["last_winner"] = {"name": winner["name"], "card_num": winning_card, "prize": prize}
-    summary_expires = time.time() + 6
+    summary_expires = time.time() + 5
     room["last_round_summary"] = {
         "round_id": room["round_counter"],
         "winners": [{
@@ -337,7 +337,7 @@ def finish_round(winner_id):
             "card": ALL_CARDS[winning_card],
         }],
         "called": list(room["called"]),
-        "total_seconds": 6,
+        "total_seconds": 5,
         "expires_at": summary_expires,
     }
     winner_msg = (
