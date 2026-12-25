@@ -502,6 +502,7 @@
     }
 
     function backToLobby() {
+      stopVoicePlayback();
       showLobby = true;
       document.body.classList.remove("play-mode");
       render();
@@ -732,6 +733,22 @@
       return winCoords;
     }
 
+    let lastAnnouncedBingoRound = null;
+
+    function announceBingoOnce(summary) {
+      if (!summary || !summary.round_id || summary.round_id === lastAnnouncedBingoRound) return;
+      lastAnnouncedBingoRound = summary.round_id;
+      stopVoicePlayback();
+      if (!voiceEnabled) return;
+      const a = new Audio("/api/tts?text=" + encodeURIComponent("bingo"));
+      a.preload = "auto";
+      currentAudio = a;
+      isPlayingAudio = true;
+      a.onended = () => { if (currentAudio === a) currentAudio = null; isPlayingAudio = false; };
+      a.onerror = () => { if (currentAudio === a) currentAudio = null; isPlayingAudio = false; };
+      a.play().catch(() => { if (currentAudio === a) currentAudio = null; isPlayingAudio = false; });
+    }
+
     function renderWinModal() {
       const modal = document.getElementById("winModal");
       const summary = state && state.last_round_summary;
@@ -739,6 +756,7 @@
         modal.classList.remove("open");
         return;
       }
+      announceBingoOnce(summary);
       const remaining = Math.min(10, Math.max(0, Number(summary.remaining_seconds ?? 10)));
       if (remaining <= 0 && state.status !== "waiting") {
         modal.classList.remove("open");
@@ -961,6 +979,21 @@
       } catch (_) {}
     }
 
+    function stopVoicePlayback() {
+      audioQueue = [];
+      if (currentAudio) {
+        try {
+          currentAudio.pause();
+          currentAudio.currentTime = 0;
+        } catch (_) {}
+        currentAudio = null;
+      }
+      isPlayingAudio = false;
+      if (window.speechSynthesis) {
+        try { speechSynthesis.cancel(); } catch (_) {}
+      }
+    }
+
     function drainAudioQueue() {
       if (isPlayingAudio || !voiceEnabled || !audioQueue.length) return;
       const item = audioQueue.shift();
@@ -1028,8 +1061,16 @@
 
     function speakGameStartIfNeeded() {
       const status = state && state.status;
+      const hasCard = !!(state && state.my_card);
       const currentRound = state && state.last_round_summary ? state.last_round_summary.round_id : 0;
-      if (status === "playing" && (prevStatusForVoice !== "playing" || lastAnnouncedStartRound !== currentRound)) {
+      if (status !== "playing" || !hasCard) {
+        if (prevStatusForVoice === "playing") {
+          stopVoicePlayback();
+        }
+        prevStatusForVoice = status;
+        return;
+      }
+      if (prevStatusForVoice !== "playing" || lastAnnouncedStartRound !== currentRound) {
         lastAnnouncedStartRound = currentRound;
         if (voiceEnabled) {
           enqueueAudioUrl("/api/tts?text=" + encodeURIComponent("ጨዋታው ተጀምሯል"), true);
@@ -1040,6 +1081,12 @@
 
     function speakNewNumbers(numbers) {
       speakGameStartIfNeeded();
+      const status = state && state.status;
+      const hasCard = !!(state && state.my_card);
+      if (status !== "playing" || !hasCard) {
+        stopVoicePlayback();
+        return;
+      }
       if (!voiceEnabled || !Array.isArray(numbers) || !numbers.length) return;
       const currentRound = state && state.last_round_summary ? state.last_round_summary.round_id : 0;
       if (lastAnnouncedRound !== currentRound) {
