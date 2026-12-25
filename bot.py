@@ -44,6 +44,67 @@ def get_db_conn():
     return conn
 
 
+REFERRER_BONUS = 20.0
+INVITED_BONUS = 10.0
+
+
+def apply_referral_bonus(invited_user_id, referrer_id, invited_name="Player"):
+    if not referrer_id or referrer_id == invited_user_id:
+        return False
+    conn = get_db_conn()
+    try:
+        c = conn.cursor()
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("SELECT 1 FROM users WHERE user_id = ?", (invited_user_id,))
+        if c.fetchone() is not None:
+            conn.rollback()
+            return False
+        c.execute("SELECT 1 FROM users WHERE user_id = ?", (referrer_id,))
+        if c.fetchone() is None:
+            conn.rollback()
+            return False
+        try:
+            c.execute(
+                "INSERT INTO referrals (invited_user_id, referrer_id) VALUES (?, ?)",
+                (invited_user_id, referrer_id),
+            )
+        except sqlite3.IntegrityError:
+            conn.rollback()
+            return False
+
+        initial_play = 20.0 + INVITED_BONUS
+        c.execute(
+            "INSERT INTO users (user_id, name, balance, play_wallet, main_wallet, referral_bonus) VALUES (?, ?, ?, ?, 0.0, 0.0)",
+            (invited_user_id, invited_name, initial_play, initial_play),
+        )
+        c.execute(
+            """UPDATE users
+               SET play_wallet = COALESCE(play_wallet, 0.0) + ?,
+                   balance = COALESCE(play_wallet, 0.0) + ?,
+                   referral_bonus = COALESCE(referral_bonus, 0.0) + ?
+               WHERE user_id = ?""",
+            (REFERRER_BONUS, REFERRER_BONUS, REFERRER_BONUS, referrer_id),
+        )
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+def get_referral_stats(user_id):
+    conn = get_db_conn()
+    try:
+        c = conn.cursor()
+        c.execute("SELECT COUNT(*) FROM referrals WHERE referrer_id = ?", (user_id,))
+        count = int((c.fetchone() or [0])[0] or 0)
+        c.execute("SELECT COALESCE(referral_bonus, 0.0) FROM users WHERE user_id = ?", (user_id,))
+        row = c.fetchone()
+        bonus = float((row[0] if row else 0.0) or 0.0)
+        return count, bonus
+    finally:
+        conn.close()
+
+
 def init_db():
     conn = get_db_conn()
     c = conn.cursor()
@@ -87,6 +148,13 @@ def init_db():
                     status TEXT NOT NULL DEFAULT 'pending',
                     created_at TEXT DEFAULT (datetime('now')),
                     decided_at TEXT
+                )""")
+    if "referral_bonus" not in columns:
+        c.execute("ALTER TABLE users ADD COLUMN referral_bonus REAL DEFAULT 0.0")
+    c.execute("""CREATE TABLE IF NOT EXISTS referrals (
+                    invited_user_id INTEGER PRIMARY KEY,
+                    referrer_id INTEGER NOT NULL,
+                    created_at TEXT DEFAULT (datetime('now'))
                 )""")
     conn.commit()
     conn.close()
@@ -572,37 +640,6 @@ def _prewarm_bingo_tts():
                         pass
         time.sleep(0.05)
 
-    for num in range(1, 76):
-        phrase = _bingo_phrase_amharic(num)
-        voice_name = "am-ET-AmehaNeural"
-        cache_key = hashlib.sha256(f"{voice_name}:{phrase}".encode("utf-8")).hexdigest()
-        mp3_path = os.path.join(TTS_CACHE_DIR, f"{cache_key}.mp3")
-        if os.path.isfile(mp3_path) and os.path.getsize(mp3_path) >= 200:
-            continue
-        tmp_path = mp3_path + ".tmp"
-        with tts_lock:
-            if os.path.isfile(mp3_path) and os.path.getsize(mp3_path) >= 200:
-                continue
-            try:
-                _synth_edge_tts_mp3(phrase, voice_name, tmp_path)
-                os.replace(tmp_path, mp3_path)
-            except Exception:
-                try:
-                    if os.path.exists(tmp_path):
-                        os.remove(tmp_path)
-                except OSError:
-                    pass
-                try:
-                    _synth_edge_tts_mp3(f"{letter} {num}", "en-US-GuyNeural", tmp_path)
-                    os.replace(tmp_path, mp3_path)
-                except Exception:
-                    try:
-                        if os.path.exists(tmp_path):
-                            os.remove(tmp_path)
-                    except OSError:
-                        pass
-        time.sleep(0.05)
-
 @app.route('/api/state')
 def api_state():
     user_id = int(request.args.get("user_id", 0))
@@ -931,7 +968,25 @@ def handle_deposit_decision(call, decision, deposit_id):
 def start(message):
     user_id = message.from_user.id
     name = message.from_user.first_name or "Player"
+    parts = (message.text or "").split(maxsplit=1)
+    referrer_id = None
+    if len(parts) == 2:
+        raw_ref = parts[1].strip()
+        if raw_ref.startswith("ref_"):
+            raw_ref = raw_ref[4:]
+        if raw_ref.isdigit():
+            referrer_id = int(raw_ref)
+
+    referred = apply_referral_bonus(user_id, referrer_id, name) if referrer_id else False
     play_bal, main_bal = get_wallets(user_id, name)
+    if referred:
+        try:
+            bot.send_message(
+                referrer_id,
+                f"🎉 አዲስ ጓደኛዎ ({name}) በመጋበዣ ሊንክዎ ተቀላቅሏል! +{REFERRER_BONUS:.0f} ETB ቦነስ ወደ Play Walletዎ ተጨምሯል።",
+            )
+        except Exception:
+            pass
 
     text = (
         f"👋 Welcome back to **Beteseb Bingo**!\n"
@@ -1043,13 +1098,28 @@ def support_cmd(message):
 @bot.message_handler(commands=['invite'])
 def invite_cmd(message):
     user_id = message.from_user.id
-    bot_username = ""
+    bot_username = "Beteseb2_bingo_bot"
     try:
-        bot_username = bot.get_me().username or ""
+        me_username = (bot.get_me().username or "").strip()
+        if me_username:
+            bot_username = me_username
     except Exception:
         pass
-    link = f"https://t.me/{bot_username}?start={user_id}" if bot_username else f"ID: {user_id}"
-    bot.send_message(message.chat.id, f"🔗 **ጓደኞችዎን ይጋብዙ፦**\n{link}", parse_mode="Markdown")
+    link = f"https://t.me/{bot_username}?start={user_id}"
+    invited_count, bonus_earned = get_referral_stats(user_id)
+    msg_text = (
+        "🎁 የመጋበዣ ሊንክ (Referral System)\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "ጓደኞችዎን ይጋብዙ እና በእያንዳንዱ  በሚቀላቀሉት ጓደኛ ቦነስ ያግኙ!\n\n"
+        "💵 እርስዎ 20 ETB፣ ጓደኛዎ ደግሞ 10 ETB ያገኛሉ!\n\n"
+        "🔗 የእርስዎ መጋበዣ ሊንክ:\n"
+        f"{link}\n\n"
+        f"👥 የጋበዟቸው ሰዎች: {invited_count}\n"
+        f"💰 ያገኙት ቦነስ: {bonus_earned:.2f} ETB\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "💡 ሊንኩን ኮፒ በማድረግ ለጓደኞችዎ ያጋሩ!"
+    )
+    bot.send_message(message.chat.id, msg_text)
 
 
 @bot.message_handler(commands=['transfer'])
