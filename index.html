@@ -259,6 +259,44 @@
     body.play-mode #gamePanel { margin-top:12px; }
     .pick-toolbar button:active, body.play-mode .pick-btn:active { transform:scale(.97); }
     @media(max-width:380px) { body.play-mode .card-grid-pick { gap:4px; } body.play-mode .pick-btn { min-height:43px; font-size:14px; } .pick-stat small { font-size:9px; } }
+
+    /* Live game layout: called-number board on the left, player cards on the right */
+    body.play-mode #gamePanel { background:transparent; border:0; padding:0; margin-top:8px; }
+    .live-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:9px; align-items:start; }
+    .called-grid-panel { min-width:0; padding:8px; border-radius:17px; background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.09); }
+    .called-grid-head, .called-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
+    .called-grid-head { margin-bottom:7px; }
+    .called-grid-head div { text-align:center; padding:9px 0; border-radius:8px; color:white; font-weight:900; font-size:14px; }
+    .called-grid-head div:nth-child(1){background:#3989ed}.called-grid-head div:nth-child(2){background:#5553e9}
+    .called-grid-head div:nth-child(3){background:#a52de8}.called-grid-head div:nth-child(4){background:#20c76b}.called-grid-head div:nth-child(5){background:#f28a19}
+    .called-num { min-width:0; aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; border-radius:9px; background:#45415f; border:1px solid #625d7c; color:#fff; font-size:clamp(11px,2.7vw,16px); font-weight:800; }
+    .called-num.hit { background:#08bd8c; border-color:#28e0ae; color:#062b28; }
+    .live-right { min-width:0; display:flex; flex-direction:column; gap:9px; }
+    .last-number-strip { min-height:42px; display:flex; justify-content:space-between; align-items:center; gap:5px; border-radius:16px; padding:7px 10px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.09); }
+    .last-number-strip .recent-nums { margin:0; min-width:0; }
+    .last-number-card { min-height:112px; display:flex; align-items:center; justify-content:center; border-radius:20px; background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.09); }
+    .last-number-card .called-ball { width:92px; height:92px; border:6px solid #facc15; font-size:30px; }
+    .automatic-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 13px; border-radius:24px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.08); }
+    .automatic-row strong { font-size:12px; letter-spacing:1px; }
+    .auto-switch { width:54px; height:30px; border:0; border-radius:20px; background:#64748b; padding:3px; display:flex; align-items:center; justify-content:flex-start; }
+    .auto-switch span { width:24px; height:24px; border-radius:50%; background:white; display:block; transition:transform .18s; }
+    .auto-switch.on { background:#08bd8c; justify-content:flex-end; }
+    .player-cards { display:flex; flex-direction:column; gap:10px; min-width:0; }
+    .player-card { background:#20203a; border:1px solid rgba(255,255,255,.09); border-radius:17px; padding:7px; }
+    .player-card .section-title { font-size:11px; text-align:center; margin:6px 0 2px; color:#f8fafc; }
+    .player-card .bingo-header, .player-card .bingo-board { gap:3px; }
+    .player-card .bingo-header div { padding:5px 0; font-size:11px; border-radius:6px; color:#fff; }
+    .player-card .bingo-header div:nth-child(1){background:#3989ed}.player-card .bingo-header div:nth-child(2){background:#5553e9}
+    .player-card .bingo-header div:nth-child(3){background:#a52de8}.player-card .bingo-header div:nth-child(4){background:#20c76b}.player-card .bingo-header div:nth-child(5){background:#f28a19}
+    .player-card .cell { border-radius:6px; background:#fff; color:#15152a; font-size:clamp(11px,2.8vw,16px); aspect-ratio:1/1; }
+    .player-card .cell.marked { background:#08bd8c; color:white; }
+    .player-card .cell.free { background:#08bd8c; color:white; }
+    .automatic-bottom { width:100%; border:0; border-radius:15px; padding:17px 8px; background:#08bd8c; color:#082d3d; font-weight:1000; font-size:15px; }
+    .live-bottom-actions { display:grid; grid-template-columns:1fr 1fr 1fr; gap:7px; margin-top:10px; }
+    .live-bottom-actions button { min-width:0; border:0; border-radius:14px; padding:14px 4px; font-weight:900; color:white; background:#30284d; }
+    .live-bottom-actions #leaveGameBtn { background:#ef4d58; }
+    @media(max-width:350px) { .live-layout{gap:5px}.called-grid-panel{padding:5px}.called-grid-head,.called-grid{gap:3px}.called-num{font-size:10px}.player-card{padding:4px}.last-number-card .called-ball{width:70px;height:70px} }
+
     #pickPanel, #gamePanel { display:none; }
     @media(max-height:700px) { .welcome { margin:48px 0 42px; } .stake-card { padding:36px 24px 42px; } .gold-line { margin:24px auto 34px; } .wallet-title { margin-top:38px; } }
   </style>
@@ -334,26 +372,30 @@
   </div>
 
   <div class="panel" id="gamePanel" style="display:none;">
-    <div class="called-banner">
-      <div>
-        <div style="font-size:12px; opacity:0.85;">የመጨረሻው ቁጥር</div>
-        <div id="statusText" style="font-size:15px;">በመጠበቅ ላይ...</div>
+    <div class="live-layout">
+      <div class="called-grid-panel">
+        <div class="called-grid-head"><div>B</div><div>I</div><div>N</div><div>G</div><div>O</div></div>
+        <div class="called-grid" id="calledNumberGrid"></div>
       </div>
-      <div class="called-ball" id="lastBall">--</div>
+      <div class="live-right">
+        <div class="last-number-strip">
+          <div class="recent-nums" id="recentNums"></div>
+          <button id="voiceToggleBtn" onclick="toggleVoice()" style="border:0;background:transparent;color:#fff;font-size:18px;">🔇</button>
+        </div>
+        <div class="last-number-card"><div class="called-ball" id="lastBall">--</div></div>
+        <div class="automatic-row">
+          <strong>AUTOMATIC</strong>
+          <button id="autoToggleBtn" class="auto-switch on" onclick="toggleAuto()" aria-label="Automatic on or off"><span></span></button>
+        </div>
+        <div class="player-cards" id="bingoBoard"></div>
+      </div>
     </div>
-
-    <div style="display:flex;gap:8px;margin:8px 0 12px;">
-      <button id="autoToggleBtn" onclick="toggleAuto()" style="flex:1;padding:11px;border:0;border-radius:10px;background:#16a34a;color:white;font-weight:800;">AUTO MARK ON</button>
-      <button id="voiceToggleBtn" onclick="toggleVoice()" style="flex:1;padding:11px;border:0;border-radius:10px;background:#4f46e5;color:white;font-weight:800;">🔊 ድምፅ ክፈት</button>
+    <div class="live-bottom-actions">
+      <button id="leaveGameBtn" onclick="backToLobby()">LEAVE</button>
+      <button onclick="fetchState()">REFRESH</button>
+      <button onclick="toggleAuto()" class="automatic-bottom" id="automaticBottomBtn" style="margin:0;padding:14px 3px;">AUTOMATIC</button>
     </div>
-    <div class="section-title">🎫 ካርቴላ #<span id="myCardNum">-</span></div>
-    <div class="bingo-header">
-      <div>B</div><div>I</div><div>N</div><div>G</div><div>O</div>
-    </div>
-    <div class="bingo-board" id="bingoBoard" style="margin-top:6px;"></div>
-
     <div style="text-align:center;color:#86efac;font-weight:800;padding:10px;">🏆 BINGO ሲሞላ ቦቱ በራሱ ያሸንፋል!</div>
-    <div class="recent-nums" id="recentNums"></div>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -457,18 +499,19 @@
       const marked = new Set(state.marked || []);
       const cols = ["B", "I", "N", "G", "O"];
       cards.forEach((card, cardIndex) => {
+        const wrap = document.createElement("div");
+        wrap.className = "player-card";
         const heading = document.createElement("div");
         heading.className = "section-title";
-        heading.style.marginTop = cardIndex ? "18px" : "0";
-        heading.innerText = `🎫 ካርቴላ #${cardNums[cardIndex] || "-"}`;
-        board.appendChild(heading);
+        heading.innerText = `CARTELA # ${cardNums[cardIndex] || "-"}`;
+        wrap.appendChild(heading);
         const header = document.createElement("div");
         header.className = "bingo-header";
         header.innerHTML = "<div>B</div><div>I</div><div>N</div><div>G</div><div>O</div>";
-        board.appendChild(header);
+        wrap.appendChild(header);
         const grid = document.createElement("div");
         grid.className = "bingo-board";
-        grid.style.marginTop = "6px";
+        grid.style.marginTop = "4px";
         for (let r = 0; r < 5; r++) {
           for (const c of cols) {
             const val = card[c][r];
@@ -476,21 +519,37 @@
             cell.className = "cell";
             if (val === "FREE") {
               cell.classList.add("free", "marked");
-              cell.innerText = "FREE";
+              cell.innerText = "★";
             } else {
               cell.innerText = val;
               if (marked.has(val)) cell.classList.add("marked");
               if (!state.auto_mark_enabled && (state.called || []).includes(val)) {
                 cell.style.cursor = "pointer";
-                cell.title = "እራስዎ ለመምረጥ ይጫኑ";
                 cell.onclick = () => markNumber(val);
               }
             }
             grid.appendChild(cell);
           }
         }
-        board.appendChild(grid);
+        wrap.appendChild(grid);
+        board.appendChild(wrap);
       });
+    }
+
+    function renderCalledGrid() {
+      const grid = document.getElementById("calledNumberGrid");
+      if (!grid) return;
+      grid.innerHTML = "";
+      const called = new Set((state.called || []).map(Number));
+      for (let row = 0; row < 15; row++) {
+        for (let col = 0; col < 5; col++) {
+          const n = row + 1 + col * 15;
+          const cell = document.createElement("div");
+          cell.className = "called-num" + (called.has(n) ? " hit" : "");
+          cell.innerText = n;
+          grid.appendChild(cell);
+        }
+      }
     }
 
     function render() {
@@ -537,8 +596,10 @@
         document.getElementById("statusText").innerText = "ጨዋታው እየተካሄደ ነው";
         document.getElementById("myCardNum").innerText = (state.my_card_nums || []).join(", #");
         document.getElementById("lastBall").innerText = state.last_drawn_label || "--";
-        document.getElementById("autoToggleBtn").innerText = state.auto_mark_enabled ? "AUTO MARK: ON" : "AUTO MARK: OFF";
-        document.getElementById("autoToggleBtn").style.background = state.auto_mark_enabled ? "#16a34a" : "#dc2626";
+        document.getElementById("autoToggleBtn").classList.toggle("on", !!state.auto_mark_enabled);
+        document.getElementById("autoToggleBtn").innerHTML = "<span></span>";
+        document.getElementById("automaticBottomBtn").style.opacity = state.auto_mark_enabled ? "1" : ".55";
+        renderCalledGrid();
         renderBoard();
 
         const recent = document.getElementById("recentNums");
@@ -550,6 +611,10 @@
           document.getElementById("myCardNum").innerText = (state.my_card_nums || []).join(", #");
           document.getElementById("statusText").innerText = "ጨዋታ እስኪጀመር ይጠብቁ...";
           document.getElementById("lastBall").innerText = "--";
+          document.getElementById("autoToggleBtn").classList.toggle("on", !!state.auto_mark_enabled);
+          document.getElementById("autoToggleBtn").innerHTML = "<span></span>";
+          document.getElementById("automaticBottomBtn").style.opacity = state.auto_mark_enabled ? "1" : ".55";
+          renderCalledGrid();
           renderBoard();
         }
         renderPickGrid();
@@ -591,7 +656,7 @@
       }
       voiceEnabled = !voiceEnabled;
       const btn = document.getElementById("voiceToggleBtn");
-      btn.innerText = voiceEnabled ? "🔊 ድምፅ አጥፋ" : "🔇 ድምፅ ክፈት";
+      btn.innerText = voiceEnabled ? "🔊" : "🔇";
       btn.style.background = voiceEnabled ? "#16a34a" : "#64748b";
       if (!voiceEnabled) {
         speechSynthesis.cancel();
