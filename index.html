@@ -567,7 +567,13 @@
           btn.classList.add("taken");
           btn.innerText = "❌";
         }
-        btn.onclick = () => pickCard(n);
+        btn.onclick = () => {
+          if ((state.my_card_nums || []).includes(n)) {
+            unpickCard(n);
+          } else {
+            pickCard(n);
+          }
+        };
         grid.appendChild(btn);
       }
     }
@@ -597,6 +603,14 @@
         pill.className = "cartela-pill";
         pill.innerText = `CARTELA #${cardNums[cardIndex] || "-"}`;
         pillWrap.appendChild(pill);
+        if (state.status !== "playing" && cardNums[cardIndex]) {
+          const removeBtn = document.createElement("button");
+          removeBtn.type = "button";
+          removeBtn.innerText = "✕ አጥፋ";
+          removeBtn.style.cssText = "margin-left:8px;border:0;border-radius:999px;padding:3px 9px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;cursor:pointer;vertical-align:middle;";
+          removeBtn.onclick = () => unpickCard(cardNums[cardIndex]);
+          pillWrap.appendChild(removeBtn);
+        }
         wrap.appendChild(pillWrap);
         const header = document.createElement("div");
         header.className = "bingo-header";
@@ -849,6 +863,17 @@
         renderPickGrid();
         renderSelectedCardsPreview();
       }
+    }
+
+    async function unpickCard(cardNum) {
+      const res = await fetch("/api/unpick", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: user.id, card_num: cardNum })
+      });
+      const data = await res.json();
+      showToast(data.message);
+      fetchState();
     }
 
     async function pickCard(cardNum) {
