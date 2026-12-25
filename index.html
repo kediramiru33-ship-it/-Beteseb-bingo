@@ -461,7 +461,7 @@
         <div class="win-grid" id="winGrid"></div>
       </div>
       <div class="win-footer">
-        <div class="win-countdown-text" id="winCountdownText">STARTING IN 5S</div>
+        <div class="win-countdown-text" id="winCountdownText">STARTING IN 10S</div>
         <div class="win-progress"><div id="winProgressBar"></div></div>
         <button class="win-close-btn" type="button" onclick="closeWinModal()">CONTINUE</button>
       </div>
@@ -546,6 +546,7 @@
         if (!res.ok) return;
         state = await res.json();
         render();
+        speakGameStartIfNeeded();
         speakNewNumbers(state.called || []);
       } catch (e) {
         console.error("State fetch error:", e);
@@ -738,7 +739,7 @@
         modal.classList.remove("open");
         return;
       }
-      const remaining = Math.min(5, Math.max(0, Number(summary.remaining_seconds ?? 5)));
+      const remaining = Math.min(10, Math.max(0, Number(summary.remaining_seconds ?? 10)));
       if (remaining <= 0 && state.status !== "waiting") {
         modal.classList.remove("open");
         return;
@@ -784,7 +785,7 @@
         }
       }
 
-      const totalSec = Math.max(1, Number(summary.total_seconds || 5));
+      const totalSec = Math.max(1, Number(summary.total_seconds || 10));
       const pct = Math.max(0, Math.min(100, (remaining / totalSec) * 100));
       document.getElementById("winCountdownText").innerText = remaining > 0 ? `STARTING IN ${remaining}S` : "NEW ROUND READY";
       document.getElementById("winProgressBar").style.width = `${pct}%`;
@@ -950,12 +951,22 @@
       return "O";
     }
 
+    const preloadedAudio = new Map();
+    function prefetchAudioUrl(url) {
+      if (preloadedAudio.has(url)) return;
+      try {
+        const a = new Audio(url);
+        a.preload = "auto";
+        preloadedAudio.set(url, a);
+      } catch (_) {}
+    }
+
     function drainAudioQueue() {
       if (isPlayingAudio || !voiceEnabled || !audioQueue.length) return;
       const item = audioQueue.shift();
       isPlayingAudio = true;
 
-      const audio = new Audio(item.url);
+      const audio = preloadedAudio.get(item.url) || new Audio(item.url);
       currentAudio = audio;
       audio.preload = "auto";
 
@@ -987,6 +998,7 @@
         }
         isPlayingAudio = false;
       }
+      prefetchAudioUrl(url);
       audioQueue.push({ url });
       drainAudioQueue();
     }
@@ -1011,7 +1023,23 @@
       showToast("✅ የድምፅ ጥሪ ተከፍቷል");
     }
 
+    let lastAnnouncedStartRound = null;
+    let prevStatusForVoice = null;
+
+    function speakGameStartIfNeeded() {
+      const status = state && state.status;
+      const currentRound = state && state.last_round_summary ? state.last_round_summary.round_id : 0;
+      if (status === "playing" && (prevStatusForVoice !== "playing" || lastAnnouncedStartRound !== currentRound)) {
+        lastAnnouncedStartRound = currentRound;
+        if (voiceEnabled) {
+          enqueueAudioUrl("/api/tts?text=" + encodeURIComponent("ጨዋታው ተጀምሯል"), true);
+        }
+      }
+      prevStatusForVoice = status;
+    }
+
     function speakNewNumbers(numbers) {
+      speakGameStartIfNeeded();
       if (!voiceEnabled || !Array.isArray(numbers) || !numbers.length) return;
       const currentRound = state && state.last_round_summary ? state.last_round_summary.round_id : 0;
       if (lastAnnouncedRound !== currentRound) {
@@ -1039,7 +1067,7 @@
     }
 
     fetchState();
-    setInterval(fetchState, 2000);
+    setInterval(fetchState, 1200);
   </script>
 </body>
 </html>

@@ -328,7 +328,7 @@ def finish_round(winner_id):
     update_main_wallet(winner_id, prize)
     update_main_wallet(ADMIN_ID, house_profit)
     room["last_winner"] = {"name": winner["name"], "card_num": winning_card, "prize": prize}
-    summary_expires = time.time() + 5
+    summary_expires = time.time() + 10
     room["last_round_summary"] = {
         "round_id": room["round_counter"],
         "winners": [{
@@ -339,7 +339,7 @@ def finish_round(winner_id):
             "card": ALL_CARDS[winning_card],
         }],
         "called": list(room["called"]),
-        "total_seconds": 5,
+        "total_seconds": 10,
         "expires_at": summary_expires,
     }
     winner_msg = (
@@ -449,6 +449,21 @@ def _number_to_amharic_py(n):
     return str(n)
 
 
+def _letter_to_amharic(letter):
+    return {
+        "B": "ቢ",
+        "I": "አይ",
+        "N": "ኤን",
+        "G": "ጂ",
+        "O": "ኦ",
+    }.get(letter, letter)
+
+
+def _bingo_phrase_amharic(num):
+    letter = "B" if num <= 15 else "I" if num <= 30 else "N" if num <= 45 else "G" if num <= 60 else "O"
+    return f"{_letter_to_amharic(letter)} {_number_to_amharic_py(num)}"
+
+
 def _synth_edge_tts_mp3(phrase, voice_name, out_path):
     import edge_tts
 
@@ -470,8 +485,7 @@ def api_tts():
     if n_raw is not None:
         try:
             n = int(n_raw)
-            letter = "B" if n <= 15 else "I" if n <= 30 else "N" if n <= 45 else "G" if n <= 60 else "O"
-            phrase = f"{letter} {_number_to_amharic_py(n)}"
+            phrase = _bingo_phrase_amharic(n)
         except ValueError:
             return jsonify({"ok": False, "error": "invalid number"}), 400
     else:
@@ -479,7 +493,7 @@ def api_tts():
             return jsonify({"ok": False, "error": "missing text"}), 400
         phrase = text_raw[:120]
 
-    voice_name = "am-ET-MekdesNeural"
+    voice_name = "am-ET-AmehaNeural"
     cache_key = hashlib.sha256(f"{voice_name}:{phrase}".encode("utf-8")).hexdigest()
     mp3_path = os.path.join(TTS_CACHE_DIR, f"{cache_key}.mp3")
 
@@ -497,7 +511,7 @@ def api_tts():
                     pass
                 # Fallback to English neural voice if Amharic neural voice is unavailable
                 try:
-                    fallback_voice = "en-US-JennyNeural"
+                    fallback_voice = "en-US-GuyNeural"
                     fallback_phrase = phrase if n_raw is None else f"{'B' if int(n_raw)<=15 else 'I' if int(n_raw)<=30 else 'N' if int(n_raw)<=45 else 'G' if int(n_raw)<=60 else 'O'} {int(n_raw)}"
                     _synth_edge_tts_mp3(fallback_phrase, fallback_voice, tmp_path)
                     os.replace(tmp_path, mp3_path)
@@ -506,6 +520,56 @@ def api_tts():
 
     return send_from_directory(TTS_CACHE_DIR, f"{cache_key}.mp3", mimetype="audio/mpeg")
 
+
+
+
+def _prewarm_bingo_tts():
+    start_phrase = "ጨዋታው ተጀምሯል"
+
+        start_key = hashlib.sha256(f"am-ET-AmehaNeural:{start_phrase}".encode("utf-8")).hexdigest()
+        start_mp3 = os.path.join(TTS_CACHE_DIR, f"{start_key}.mp3")
+        if not os.path.isfile(start_mp3) or os.path.getsize(start_mp3) < 200:
+            tmp_start = start_mp3 + ".tmp"
+            with tts_lock:
+                try:
+                    _synth_edge_tts_mp3(start_phrase, "am-ET-AmehaNeural", tmp_start)
+                    os.replace(tmp_start, start_mp3)
+                except Exception:
+                    try:
+                        if os.path.exists(tmp_start):
+                            os.remove(tmp_start)
+                    except OSError:
+                        pass
+    for num in range(1, 76):
+        phrase = _bingo_phrase_amharic(num)
+        voice_name = "am-ET-AmehaNeural"
+        cache_key = hashlib.sha256(f"{voice_name}:{phrase}".encode("utf-8")).hexdigest()
+        mp3_path = os.path.join(TTS_CACHE_DIR, f"{cache_key}.mp3")
+        if os.path.isfile(mp3_path) and os.path.getsize(mp3_path) >= 200:
+            continue
+        tmp_path = mp3_path + ".tmp"
+        with tts_lock:
+            if os.path.isfile(mp3_path) and os.path.getsize(mp3_path) >= 200:
+                continue
+            try:
+                _synth_edge_tts_mp3(phrase, voice_name, tmp_path)
+                os.replace(tmp_path, mp3_path)
+            except Exception:
+                try:
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+                except OSError:
+                    pass
+                try:
+                    _synth_edge_tts_mp3(f"{letter} {num}", "en-US-GuyNeural", tmp_path)
+                    os.replace(tmp_path, mp3_path)
+                except Exception:
+                    try:
+                        if os.path.exists(tmp_path):
+                            os.remove(tmp_path)
+                    except OSError:
+                        pass
+        time.sleep(0.05)
 
 @app.route('/api/state')
 def api_state():
@@ -1206,6 +1270,7 @@ def text_handler(message):
 
 
 def run_web():
+    threading.Thread(target=_prewarm_bingo_tts, daemon=True).start()
     port = int(os.environ.get("PORT", 8080))
     app.run(host="0.0.0.0", port=port)
 
