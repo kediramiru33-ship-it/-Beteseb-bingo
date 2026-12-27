@@ -567,7 +567,7 @@
           btn.classList.add("mine");
         } else if (state.taken_cards.includes(n)) {
           btn.classList.add("taken");
-          btn.innerText = "❌";
+          btn.innerText = n;
         }
         btn.onclick = () => {
           if ((state.my_card_nums || []).includes(n)) {
@@ -730,23 +730,38 @@
       if ([0, 1, 2, 3, 4].every((i) => marked[i][4 - i])) {
         for (let i = 0; i < 5; i++) winCoords.add(`${i},${4 - i}`);
       }
+      if (marked[0][0] && marked[0][4] && marked[4][0] && marked[4][4]) {
+        winCoords.add("0,0"); winCoords.add("0,4"); winCoords.add("4,0"); winCoords.add("4,4");
+      }
       return winCoords;
     }
 
     let lastAnnouncedBingoRound = null;
 
+    let bingoAudio = null;
     function announceBingoOnce(summary) {
       if (!summary || !summary.round_id || summary.round_id === lastAnnouncedBingoRound) return;
       lastAnnouncedBingoRound = summary.round_id;
       stopVoicePlayback();
       if (!voiceEnabled) return;
+      try {
+        if (bingoAudio) {
+          bingoAudio.pause();
+          bingoAudio.currentTime = 0;
+        }
+      } catch (_) {}
       const a = new Audio("/api/tts?text=" + encodeURIComponent("bingo"));
       a.preload = "auto";
-      currentAudio = a;
-      isPlayingAudio = true;
-      a.onended = () => { if (currentAudio === a) currentAudio = null; isPlayingAudio = false; };
-      a.onerror = () => { if (currentAudio === a) currentAudio = null; isPlayingAudio = false; };
-      a.play().catch(() => { if (currentAudio === a) currentAudio = null; isPlayingAudio = false; });
+      bingoAudio = a;
+      a.onended = () => { if (bingoAudio === a) bingoAudio = null; };
+      a.onerror = () => {
+        if (bingoAudio === a) bingoAudio = null;
+        playChime();
+      };
+      a.play().catch(() => {
+        if (bingoAudio === a) bingoAudio = null;
+        playChime();
+      });
     }
 
     function renderWinModal() {
@@ -824,6 +839,9 @@
       document.getElementById("countdownText").innerText = state.status === "countdown" ? `⏳ ጨዋታው በ ${state.countdown_remaining} ሰከንድ ውስጥ ይጀምራል` : "";
 
       const wb = document.getElementById("winnerBox");
+      if (state.last_round_summary && state.last_round_summary.round_id) {
+        announceBingoOnce(state.last_round_summary);
+      }
       if (state.last_winner) {
         wb.style.display = "block";
         wb.innerHTML = `🎉 <b>${state.last_winner.name}</b> በካርቴላ <b>#${state.last_winner.card_num}</b> <b>${state.last_winner.prize.toFixed(2)} ብር</b> አሸንፏል!`;
@@ -1052,7 +1070,7 @@
         return;
       }
       getAudioCtx();
-      enqueueAudioUrl("/api/tts?text=" + encodeURIComponent("ድምፅ ተከፍቷል"), true);
+      
       showToast("✅ የድምፅ ጥሪ ተከፍቷል");
     }
 

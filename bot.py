@@ -369,11 +369,15 @@ def num_label(n):
 
 def check_winner(card, called):
     cols = ['B', 'I', 'N', 'G', 'O']
-    grid = [[(card[c][r] == "FREE" or card[c][r] in called) for c in cols] for r in range(5)]
+    called_set = set(called or [])
+    grid = [[(card[c][r] == "FREE" or card[c][r] in called_set) for c in cols] for r in range(5)]
     for i in range(5):
         if all(grid[i]) or all(grid[r][i] for r in range(5)):
             return True
     if all(grid[i][i] for i in range(5)) or all(grid[i][4 - i] for i in range(5)):
+        return True
+    # Four corners check
+    if grid[0][0] and grid[0][4] and grid[4][0] and grid[4][4]:
         return True
     return False
 
