@@ -24,6 +24,7 @@ RECEIPT_API_KEY = os.environ.get("RECEIPT_API_KEY", "").strip()
 ENTRY_FEE = 10
 MIN_DEPOSIT = 10
 MIN_WITHDRAW = 100
+BONUS_WITHDRAW_MIN = 1000.0
 HOUSE_CUT = 0.20
 
 if not TOKEN:
@@ -1036,16 +1037,19 @@ def deposit_cmd(message):
 @bot.message_handler(commands=['withdraw'])
 def withdraw_cmd(message):
     user_id = message.from_user.id
-    if not has_deposited(user_id):
+    _play_bal, bal = get_wallets(user_id, message.from_user.first_name or "Player")
+    deposited = has_deposited(user_id)
+    required_min = MIN_WITHDRAW if deposited else BONUS_WITHDRAW_MIN
+    if not deposited and bal < BONUS_WITHDRAW_MIN:
         bot.send_message(
             message.chat.id,
-            "❌ ወጪ (Withdraw) ለማድረግ መጀመሪያ ቢያንስ አንድ ጊዜ **Deposit** ማድረግ አለብዎት።\n"
-            "በቦነስ ብቻ ያሸነፉትን ገንዘብ ሳይገቡ (Deposit ሳያደርጉ) ማውጣት አይቻልም።",
+            f"❌ Deposit ሳያደርጉ በቦነስ ብቻ አሸንፈው ለማውጣት **Main Wallet** ቢያንስ **{BONUS_WITHDRAW_MIN:.0f} ብር** መድረስ አለበት።\n"
+            f"🏦 አሁን ያለዎት Main Wallet: **{bal:.2f} ብር**\n"
+            f"💡 ወይም ቢያንስ አንድ ጊዜ Deposit ካደረጉ ዝቅተኛው ወጪ **{MIN_WITHDRAW} ብር** ነው።",
             parse_mode="Markdown",
         )
         return
-    _play_bal, bal = get_wallets(user_id, message.from_user.first_name or "Player")
-    if bal < MIN_WITHDRAW:
+    if bal < required_min:
         bot.send_message(message.chat.id, f"❌ ወጪ ለማድረግ ቢያንስ {MIN_WITHDRAW} ብር በMain Wallet ላይ ሊኖርዎት ይገባል።\n🏦 አሁን ያለዎት: {bal:.2f} ብር")
         return
     withdraw_states[user_id] = {"step": "name"}
@@ -1228,16 +1232,19 @@ def callback_handler(call):
     elif data == "menu_deposit":
         send_deposit_prompt(chat_id, user_id)
     elif data == "menu_withdraw":
-        if not has_deposited(user_id):
+        _play_bal, bal = get_wallets(user_id, first_name)
+        deposited = has_deposited(user_id)
+        required_min = MIN_WITHDRAW if deposited else BONUS_WITHDRAW_MIN
+        if not deposited and bal < BONUS_WITHDRAW_MIN:
             bot.send_message(
                 chat_id,
-                "❌ ወጪ (Withdraw) ለማድረግ መጀመሪያ ቢያንስ አንድ ጊዜ **Deposit** ማድረግ አለብዎት።\n"
-                "በቦነስ ብቻ ያሸነፉትን ገንዘብ ሳይገቡ (Deposit ሳያደርጉ) ማውጣት አይቻልም።",
+                f"❌ Deposit ሳያደርጉ በቦነስ ብቻ አሸንፈው ለማውጣት **Main Wallet** ቢያንስ **{BONUS_WITHDRAW_MIN:.0f} ብር** መድረስ አለበት።\n"
+                f"🏦 አሁን ያለዎት Main Wallet: **{bal:.2f} ብር**\n"
+                f"💡 ወይም Deposit ካደረጉ ዝቅተኛው ወጪ **{MIN_WITHDRAW} ብር** ነው።",
                 parse_mode="Markdown",
             )
             return
-        _play_bal, bal = get_wallets(user_id, first_name)
-        if bal < MIN_WITHDRAW:
+        if bal < required_min:
             bot.send_message(chat_id, f"❌ ዝቅተኛ ወጪ {MIN_WITHDRAW} ብር ነው። Main Wallet: {bal:.2f} ብር")
         else:
             withdraw_states[user_id] = {"step": "name"}
@@ -1298,16 +1305,18 @@ def text_handler(message):
             except ValueError:
                 bot.send_message(message.chat.id, "❌ የብር መጠኑን በቁጥር ያስገቡ።")
                 return
-            if not has_deposited(user_id):
+            _play, current_main = get_wallets(user_id, message.from_user.first_name or "Player")
+            deposited = has_deposited(user_id)
+            required_min = MIN_WITHDRAW if deposited else BONUS_WITHDRAW_MIN
+            if not deposited and current_main < BONUS_WITHDRAW_MIN:
                 withdraw_states.pop(user_id, None)
                 bot.send_message(
                     message.chat.id,
-                    "❌ ወጪ (Withdraw) ለማድረግ መጀመሪያ ቢያንስ አንድ ጊዜ **Deposit** ማድረግ አለብዎት።",
+                    f"❌ Deposit ሳያደርጉ በቦነስ ብቻ አሸንፈው ለማውጣት **Main Wallet** ቢያንስ **{BONUS_WITHDRAW_MIN:.0f} ብር** መድረስ አለበት።",
                     parse_mode="Markdown",
                 )
                 return
-            _play, current_main = get_wallets(user_id, message.from_user.first_name or "Player")
-            if amount < MIN_WITHDRAW:
+            if amount < required_min:
                 bot.send_message(message.chat.id, f"❌ ዝቅተኛ ወጪ {MIN_WITHDRAW} ብር ነው።")
                 return
             if amount > current_main:
