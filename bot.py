@@ -267,6 +267,17 @@ def is_receipt_used(ref_code):
         conn.close()
 
 
+def has_deposited(user_id):
+    """Return True if the user has at least one approved deposit in used_receipts."""
+    conn = get_db_conn()
+    try:
+        c = conn.cursor()
+        c.execute("SELECT 1 FROM used_receipts WHERE user_id = ? LIMIT 1", (user_id,))
+        return c.fetchone() is not None
+    finally:
+        conn.close()
+
+
 init_db()
 
 
@@ -1025,6 +1036,14 @@ def deposit_cmd(message):
 @bot.message_handler(commands=['withdraw'])
 def withdraw_cmd(message):
     user_id = message.from_user.id
+    if not has_deposited(user_id):
+        bot.send_message(
+            message.chat.id,
+            "❌ ወጪ (Withdraw) ለማድረግ መጀመሪያ ቢያንስ አንድ ጊዜ **Deposit** ማድረግ አለብዎት።\n"
+            "በቦነስ ብቻ ያሸነፉትን ገንዘብ ሳይገቡ (Deposit ሳያደርጉ) ማውጣት አይቻልም።",
+            parse_mode="Markdown",
+        )
+        return
     _play_bal, bal = get_wallets(user_id, message.from_user.first_name or "Player")
     if bal < MIN_WITHDRAW:
         bot.send_message(message.chat.id, f"❌ ወጪ ለማድረግ ቢያንስ {MIN_WITHDRAW} ብር በMain Wallet ላይ ሊኖርዎት ይገባል።\n🏦 አሁን ያለዎት: {bal:.2f} ብር")
@@ -1209,6 +1228,14 @@ def callback_handler(call):
     elif data == "menu_deposit":
         send_deposit_prompt(chat_id, user_id)
     elif data == "menu_withdraw":
+        if not has_deposited(user_id):
+            bot.send_message(
+                chat_id,
+                "❌ ወጪ (Withdraw) ለማድረግ መጀመሪያ ቢያንስ አንድ ጊዜ **Deposit** ማድረግ አለብዎት።\n"
+                "በቦነስ ብቻ ያሸነፉትን ገንዘብ ሳይገቡ (Deposit ሳያደርጉ) ማውጣት አይቻልም።",
+                parse_mode="Markdown",
+            )
+            return
         _play_bal, bal = get_wallets(user_id, first_name)
         if bal < MIN_WITHDRAW:
             bot.send_message(chat_id, f"❌ ዝቅተኛ ወጪ {MIN_WITHDRAW} ብር ነው። Main Wallet: {bal:.2f} ብር")
@@ -1270,6 +1297,14 @@ def text_handler(message):
                 amount = round(float(txt.replace(",", "")), 2)
             except ValueError:
                 bot.send_message(message.chat.id, "❌ የብር መጠኑን በቁጥር ያስገቡ።")
+                return
+            if not has_deposited(user_id):
+                withdraw_states.pop(user_id, None)
+                bot.send_message(
+                    message.chat.id,
+                    "❌ ወጪ (Withdraw) ለማድረግ መጀመሪያ ቢያንስ አንድ ጊዜ **Deposit** ማድረግ አለብዎት።",
+                    parse_mode="Markdown",
+                )
                 return
             _play, current_main = get_wallets(user_id, message.from_user.first_name or "Player")
             if amount < MIN_WITHDRAW:
