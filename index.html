@@ -812,7 +812,7 @@
 
     function render() {
       if (!state) return;
-      if (state.status === "playing" && state.my_card) showLobby = false;
+      if (state.status === "playing") showLobby = false;
       document.getElementById("balance").innerText = `🎮 Play: ${(state.play_wallet ?? state.balance).toFixed(2)} | 🏦 Main: ${(state.main_wallet ?? 0).toFixed(2)} ብር`;
       document.getElementById("homeWallet").innerText = (state.play_wallet ?? state.balance ?? 0).toFixed(2);
       document.getElementById("homePlayBtn").innerText = `▶ PLAY ${state.entry_fee}`;
@@ -849,7 +849,7 @@
         return;
       }
 
-      if (state.status === "playing" && state.my_card) {
+      if (state.status === "playing") {
         document.getElementById("pickPanel").style.display = "none";
         document.getElementById("gamePanel").style.display = "block";
         const cardNumEl = document.getElementById("myCardNum");
@@ -868,6 +868,10 @@
         document.getElementById("automaticBottomBtn").style.opacity = state.auto_mark_enabled ? "1" : ".55";
         renderCalledGrid();
         renderBoard();
+        const boardEl = document.getElementById("bingoBoard");
+        if (!(state.my_cards && state.my_cards.length) && !state.my_card && boardEl) {
+          boardEl.innerHTML = `<div class="player-card" style="text-align:center;padding:12px;"><div class="section-title" style="color:#facc15;">👀 የቀጥታ ክትትል (Spectator)</div><div style="font-size:12px;color:#cbd5e1;">ካርቴላ ሳይመርጡ የሚጠሩትን ቁጥሮች እዚህ ማየት ይችላሉ። ቀጣዩ ዙር ሲጀምር ካርቴላ ይምረጡ።</div></div>`;
+        }
 
         const recent = document.getElementById("recentNums");
         recent.innerHTML = state.called.slice(-4).reverse().map((x, idx) => {
@@ -1036,23 +1040,39 @@
       drainAudioQueue();
     }
 
+    function syncSpokenHistoryToCurrent(numbers) {
+      spokenQueue.clear();
+      if (!Array.isArray(numbers) || !numbers.length) return;
+      const nums = numbers.map(Number);
+      for (let i = 0; i < nums.length - 1; i++) {
+        spokenQueue.add(nums[i]);
+      }
+    }
+
     function toggleVoice() {
       voiceEnabled = !voiceEnabled;
       const btn = document.getElementById("voiceToggleBtn");
       btn.innerText = voiceEnabled ? "🔊" : "🔇";
       btn.style.background = voiceEnabled ? "#16a34a" : "#64748b";
       if (!voiceEnabled) {
-        audioQueue = [];
-        if (currentAudio) {
-          try { currentAudio.pause(); } catch (_) {}
-          currentAudio = null;
-        }
-        isPlayingAudio = false;
+        stopVoicePlayback();
         showToast("🔇 ድምፅ ተዘግቷል");
         return;
       }
       getAudioCtx();
-      enqueueAudioUrl("/api/tts?text=" + encodeURIComponent("ድምፅ ተከፍቷል"), true);
+      stopVoicePlayback();
+      const calledNums = (state && Array.isArray(state.called)) ? state.called.map(Number) : [];
+      const currentRound = state && state.last_round_summary ? state.last_round_summary.round_id : 0;
+      lastAnnouncedRound = currentRound;
+      if (state && state.status === "playing" && calledNums.length) {
+        syncSpokenHistoryToCurrent(calledNums);
+        const latest = calledNums[calledNums.length - 1];
+        spokenQueue.add(latest);
+        lastSpokenNumber = latest;
+        enqueueAudioUrl(`/api/tts?n=${encodeURIComponent(latest)}`, true);
+      } else {
+        enqueueAudioUrl("/api/tts?text=" + encodeURIComponent("ድምፅ ተከፍቷል"), true);
+      }
       showToast("✅ የድምፅ ጥሪ ተከፍቷል");
     }
 
@@ -1073,7 +1093,16 @@
       if (prevStatusForVoice !== "playing" || lastAnnouncedStartRound !== currentRound) {
         lastAnnouncedStartRound = currentRound;
         if (voiceEnabled) {
-          enqueueAudioUrl("/api/tts?text=" + encodeURIComponent("ጨዋታው ተጀምሯል"), true);
+          const calledNums = (state && Array.isArray(state.called)) ? state.called.map(Number) : [];
+          if (calledNums.length) {
+            syncSpokenHistoryToCurrent(calledNums);
+            const latest = calledNums[calledNums.length - 1];
+            spokenQueue.add(latest);
+            lastSpokenNumber = latest;
+            enqueueAudioUrl(`/api/tts?n=${encodeURIComponent(latest)}`, true);
+          } else {
+            enqueueAudioUrl("/api/tts?text=" + encodeURIComponent("ጨዋታው ተጀምሯል"), true);
+          }
         }
       }
       prevStatusForVoice = status;
@@ -1090,16 +1119,27 @@
       if (!voiceEnabled || !Array.isArray(numbers) || !numbers.length) return;
       const currentRound = state && state.last_round_summary ? state.last_round_summary.round_id : 0;
       if (lastAnnouncedRound !== currentRound) {
-        spokenQueue.clear();
         lastAnnouncedRound = currentRound;
+        syncSpokenHistoryToCurrent(numbers);
+        const latest = Number(numbers[numbers.length - 1]);
+        if (!spokenQueue.has(latest)) {
+          spokenQueue.add(latest);
+          enqueueAudioUrl(`/api/tts?n=${encodeURIComponent(latest)}`, true);
+          lastSpokenNumber = latest;
+        }
+        return;
       }
-      const fresh = numbers.map(Number).filter(n => !spokenQueue.has(n));
+      const nums = numbers.map(Number);
+      const latest = nums[nums.length - 1];
+      const fresh = nums.filter(n => !spokenQueue.has(n));
       if (!fresh.length) return;
-      fresh.slice(-2).forEach(n => {
-        spokenQueue.add(n);
-        enqueueAudioUrl(`/api/tts?n=${encodeURIComponent(n)}`, false);
-      });
-      lastSpokenNumber = fresh[fresh.length - 1];
+      // Drop stale backlog so voice never drags old numbers from behind
+      nums.slice(0, -1).forEach(n => spokenQueue.add(n));
+      if (!spokenQueue.has(latest)) {
+        spokenQueue.add(latest);
+        enqueueAudioUrl(`/api/tts?n=${encodeURIComponent(latest)}`, true);
+        lastSpokenNumber = latest;
+      }
     }
 
     async function claimBingo() {

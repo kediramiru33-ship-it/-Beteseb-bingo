@@ -73,10 +73,10 @@ def apply_referral_bonus(invited_user_id, referrer_id, invited_name="Player"):
             conn.rollback()
             return False
 
-        initial_play = 20.0 + INVITED_BONUS
+        initial_play = 50.0 + INVITED_BONUS
         c.execute(
-            "INSERT INTO users (user_id, name, balance, play_wallet, main_wallet, referral_bonus) VALUES (?, ?, ?, ?, 0.0, 0.0)",
-            (invited_user_id, invited_name, initial_play, initial_play),
+            "INSERT INTO users (user_id, name, balance, play_wallet, main_wallet, referral_bonus) VALUES (?, ?, ?, ?, ?, 0.0)",
+            (invited_user_id, invited_name, initial_play, initial_play, 0.0),
         )
         c.execute(
             """UPDATE users
@@ -169,11 +169,11 @@ def get_wallets(user_id, name=""):
         row = c.fetchone()
         if row is None:
             c.execute(
-                "INSERT INTO users (user_id, name, balance, play_wallet, main_wallet) VALUES (?, ?, 20.0, 20.0, 0.0)",
+                "INSERT INTO users (user_id, name, balance, play_wallet, main_wallet) VALUES (?, ?, 50.0, 50.0, 0.0)",
                 (user_id, name),
             )
             conn.commit()
-            result = (20.0, 0.0)
+            result = (50.0, 0.0)
         else:
             result = (float(row[0] or 0), float(row[1] or 0))
             if name:
@@ -858,10 +858,10 @@ def main_inline_markup():
 
 def promo_text():
     return (
-        "🔥 🥇 ዛሬ አንድ ጨዋታ ቦነስ 20 ብር አለ!\n"
+        "🔥 🥇 ዛሬ አዲስ ተጫዋቾች 50 ብር ቦነስ አላቸው!\n"
         "ገብተው እድሎን ይሞክሩ! 🎯\n\n"
         "ዛሬ ቢንጎ እየደራ ነው — አሁን ይግቡ! 🚀\n\n"
-        "🎁 አዲስ ተጫዋቾች 20 ብር ቦነስ - በቀጥታ ያገኛሉ\n"
+        "🎁 አዲስ ተጫዋቾች 50 ብር ቦነስ - በቀጥታ ያገኛሉ\n"
         "💰 ፈጣን ገቢ እና ወጪ በቴሌብር / CBE\n"
         "🏆 ብዙዎች እያሸነፉ ነው... ቀጣዩ እርስዎ ሊሆኑ ይችላሉ!\n\n"
         "🚀 ቦነስዎን ይውሰዱ • ይጫወቱ • ያሸንፉ!"
