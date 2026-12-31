@@ -73,7 +73,7 @@ def apply_referral_bonus(invited_user_id, referrer_id, invited_name="Player"):
             conn.rollback()
             return False
 
-        initial_play = 50.0 + INVITED_BONUS
+        initial_play = 20.0 + INVITED_BONUS
         c.execute(
             "INSERT INTO users (user_id, name, balance, play_wallet, main_wallet, referral_bonus) VALUES (?, ?, ?, ?, 0.0, 0.0)",
             (invited_user_id, invited_name, initial_play, initial_play),
@@ -169,11 +169,11 @@ def get_wallets(user_id, name=""):
         row = c.fetchone()
         if row is None:
             c.execute(
-                "INSERT INTO users (user_id, name, balance, play_wallet, main_wallet) VALUES (?, ?, 50.0, 50.0, 0.0)",
+                "INSERT INTO users (user_id, name, balance, play_wallet, main_wallet) VALUES (?, ?, 20.0, 20.0, 0.0)",
                 (user_id, name),
             )
             conn.commit()
-            result = (50.0, 0.0)
+            result = (20.0, 0.0)
         else:
             result = (float(row[0] or 0), float(row[1] or 0))
             if name:
@@ -379,18 +379,32 @@ def num_label(n):
     return f"{letter}-{n}"
 
 
-def check_winner(card, called):
+def check_winner(card, called, require_last=False):
     cols = ['B', 'I', 'N', 'G', 'O']
-    called_set = set(called or [])
-    grid = [[(card[c][r] == "FREE" or card[c][r] in called_set) for c in cols] for r in range(5)]
+    called_list = list(called or [])
+    called_set = set(called_list)
+    last_num = called_list[-1] if called_list else None
+
+    grid_vals = [[card[c][r] for c in cols] for r in range(5)]
+    grid_hit = [[(v == "FREE" or v in called_set) for v in row] for row in grid_vals]
+
+    lines = []
     for i in range(5):
-        if all(grid[i]) or all(grid[r][i] for r in range(5)):
-            return True
-    if all(grid[i][i] for i in range(5)) or all(grid[i][4 - i] for i in range(5)):
-        return True
-    # Four corners check
-    if grid[0][0] and grid[0][4] and grid[4][0] and grid[4][4]:
-        return True
+        lines.append((grid_vals[i], grid_hit[i]))
+        lines.append(([grid_vals[r][i] for r in range(5)], [grid_hit[r][i] for r in range(5)]))
+    lines.append(([grid_vals[i][i] for i in range(5)], [grid_hit[i][i] for i in range(5)]))
+    lines.append(([grid_vals[i][4 - i] for i in range(5)], [grid_hit[i][4 - i] for i in range(5)]))
+    lines.append((
+        [grid_vals[0][0], grid_vals[0][4], grid_vals[4][0], grid_vals[4][4]],
+        [grid_hit[0][0], grid_hit[0][4], grid_hit[4][0], grid_hit[4][4]],
+    ))
+
+    for vals, hits in lines:
+        if all(hits):
+            if not require_last:
+                return True
+            if last_num is not None and last_num in vals:
+                return True
     return False
 
 
@@ -399,8 +413,9 @@ def finish_round(winner_id):
     if room["status"] != "playing" or winner_id not in room["players"]:
         return None
     winner = room["players"][winner_id]
+    called_list = list(room.get("called", []))
     winning_card = next(
-        (n for n in winner["card_nums"] if check_winner(ALL_CARDS[n], winner.get("marked", []))),
+        (n for n in winner["card_nums"] if check_winner(ALL_CARDS[n], called_list, require_last=True)),
         None,
     )
     if winning_card is None:
@@ -479,9 +494,12 @@ def auto_draw_numbers():
             else:
                 drawn = room["pool"].pop()
                 room["called"].append(drawn)
+                called_set = set(room["called"])
                 for player in room["players"].values():
-                    if player.get("auto_mark_enabled", True):
-                        player.setdefault("marked", []).append(drawn)
+                    marked_list = [n for n in player.get("marked", []) if n in called_set]
+                    if player.get("auto_mark_enabled", True) and drawn not in marked_list:
+                        marked_list.append(drawn)
+                    player["marked"] = marked_list
                 for winner_id in list(room["players"].keys()):
                     if finish_round(winner_id):
                         break
@@ -666,7 +684,8 @@ def api_state():
         my_card_nums = my_player["card_nums"] if my_player else []
         my_cards = [ALL_CARDS[n] for n in my_card_nums]
         auto_mark_enabled = my_player.get("auto_mark_enabled", True) if my_player else True
-        marked = my_player.get("marked", []) if my_player else []
+        called_set = set(room["called"])
+        marked = [n for n in (my_player.get("marked", []) if my_player else []) if n in called_set]
         last_drawn = room["called"][-1] if room["called"] else None
         remaining = max(0, int((room.get("countdown_end") or time.time()) - time.time())) if room["status"] == "countdown" else 0
         return jsonify({
@@ -695,6 +714,8 @@ def api_state():
                 if room.get("last_round_summary") and time.time() < room["last_round_summary"].get("expires_at", 0)
                 else None
             ),
+            "can_spectate": True,
+            "can_pick_in_playing": False,
             "auto_draw_enabled": room.get("auto_draw_enabled", True),
             "auto_mark_enabled": auto_mark_enabled,
             "marked": marked,
@@ -712,7 +733,8 @@ def api_auto_toggle():
             return jsonify({"ok": False, "message": "በጨዋታው ውስጥ ካርቴላ አልመረጡም።"})
         player["auto_mark_enabled"] = enabled
         if enabled:
-            player["marked"] = list(dict.fromkeys(player.get("marked", []) + room["called"]))
+            called_set = set(room["called"])
+            player["marked"] = [n for n in dict.fromkeys(player.get("marked", []) + room["called"]) if n in called_set]
     return jsonify({"ok": True, "message": "AUTO MARK ON — ቁጥሮች በራስ-ሰር ይመረጣሉ።" if enabled else "AUTO MARK OFF — በእጅ ይምረጡ።"})
 
 
@@ -737,6 +759,7 @@ def api_mark():
             marked.remove(number)
         else:
             marked.append(number)
+        # Only allow bingo if the card actually wins using called numbers
         result = finish_round(user_id)
     if result:
         return jsonify({"ok": True, "bingo": True, "message": f"🏆 BINGO! {result['prize']:.2f} ብር Main Wallet ላይ ተጨምሯል!"})
@@ -776,7 +799,11 @@ def api_pick():
     card_num = int(data["card_num"])
     with room_lock:
         if room["status"] == "playing":
-            return jsonify({"ok": False, "message": "⏳ ጨዋታው ተጀምሯል!"})
+            return jsonify({
+                "ok": False,
+                "spectate_only": True,
+                "message": "⏳ ጨዋታው ተጀምሯል! ካርቴላ መምረጥ ባይቻልም የሚጠሩትን ቁጥሮች እዚህ ማየት ይችላሉ።",
+            })
         if card_num < 1 or card_num > 400 or card_num in room["taken_cards"]:
             return jsonify({"ok": False, "message": "⚠️ ይህ ካርቴላ ተይዟል!"})
         player = room["players"].get(user_id)
@@ -831,10 +858,10 @@ def main_inline_markup():
 
 def promo_text():
     return (
-        "🔥 🥇 ዛሬ አዲስ ተጫዋቾች 50 ብር ቦነስ አላቸው!\n"
+        "🔥 🥇 ዛሬ አንድ ጨዋታ ቦነስ 20 ብር አለ!\n"
         "ገብተው እድሎን ይሞክሩ! 🎯\n\n"
         "ዛሬ ቢንጎ እየደራ ነው — አሁን ይግቡ! 🚀\n\n"
-        "🎁 አዲስ ተጫዋቾች 50 ብር ቦነስ - በቀጥታ ያገኛሉ\n"
+        "🎁 አዲስ ተጫዋቾች 20 ብር ቦነስ - በቀጥታ ያገኛሉ\n"
         "💰 ፈጣን ገቢ እና ወጪ በቴሌብር / CBE\n"
         "🏆 ብዙዎች እያሸነፉ ነው... ቀጣዩ እርስዎ ሊሆኑ ይችላሉ!\n\n"
         "🚀 ቦነስዎን ይውሰዱ • ይጫወቱ • ያሸንፉ!"
