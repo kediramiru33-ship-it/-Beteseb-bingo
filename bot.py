@@ -446,6 +446,7 @@ def finish_round(winner_id):
         "expires_at": summary_expires,
     }
     # Winner announcement is shown inside the Mini App modal; skip Telegram chat spam.
+    room["pool"].clear()
     room["players"].clear()
     room["taken_cards"].clear()
     room["pot"] = 0.0
@@ -479,8 +480,9 @@ def begin_game_after_countdown():
 def auto_draw_numbers():
     while True:
         drawn = None
+        round_ended = False
         with room_lock:
-            if room["status"] != "playing":
+            if room["status"] != "playing" or room.get("round_finished"):
                 break
             if not room.get("auto_draw_enabled", True):
                 drawn = None
@@ -497,7 +499,10 @@ def auto_draw_numbers():
                     player["marked"] = marked_list
                 for winner_id in list(room["players"].keys()):
                     if finish_round(winner_id):
+                        round_ended = True
                         break
+        if round_ended:
+            break
         time.sleep(0.5 if drawn is None else 4)
 
     with room_lock:
@@ -697,9 +702,24 @@ def api_state():
             "my_card_nums": my_card_nums,
             "my_cards": my_cards,
             "countdown_remaining": remaining,
-            "called": room["called"],
-            "called_labels": [num_label(n) for n in room["called"]],
-            "last_drawn_label": num_label(last_drawn) if last_drawn else None,
+            "called": (
+                room["last_round_summary"]["called"]
+                if room["status"] == "waiting" and room.get("last_round_summary") and time.time() < room["last_round_summary"].get("expires_at", 0)
+                else room["called"]
+            ),
+            "called_labels": [
+                num_label(n)
+                for n in (
+                    room["last_round_summary"]["called"]
+                    if room["status"] == "waiting" and room.get("last_round_summary") and time.time() < room["last_round_summary"].get("expires_at", 0)
+                    else room["called"]
+                )
+            ],
+            "last_drawn_label": (
+                num_label(room["last_round_summary"]["last_called_number"])
+                if room["status"] == "waiting" and room.get("last_round_summary") and time.time() < room["last_round_summary"].get("expires_at", 0) and room["last_round_summary"].get("last_called_number")
+                else (num_label(last_drawn) if last_drawn else None)
+            ),
             "last_winner": room["last_winner"],
             "last_round_summary": (
                 {
