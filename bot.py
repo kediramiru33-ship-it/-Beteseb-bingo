@@ -410,7 +410,7 @@ def check_winner(card, called, require_last=False):
 
 def finish_round(winner_id):
     """Award the first valid winner once. Caller must hold room_lock."""
-    if room["status"] != "playing" or winner_id not in room["players"]:
+    if room["status"] != "playing" or room.get("round_finished") or winner_id not in room["players"]:
         return None
     winner = room["players"][winner_id]
     called_list = list(room.get("called", []))
@@ -421,6 +421,7 @@ def finish_round(winner_id):
     if winning_card is None:
         return None
     room["status"] = "waiting"
+    room["round_finished"] = True
     room["round_counter"] = int(room.get("round_counter", 0)) + 1
     prize = round(room["pot"] * (1 - HOUSE_CUT), 2)
     house_profit = round(room["pot"] - prize, 2)
@@ -471,6 +472,7 @@ def begin_game_after_countdown():
                     room["countdown_end"] = None
                     return
                 room["status"] = "playing"
+                room["round_finished"] = False
                 room["countdown_end"] = None
                 room["called"] = []
                 room["pool"] = list(range(1, 76))
@@ -810,8 +812,8 @@ def api_pick():
         if player is None:
             player = {"name": name, "card_nums": [], "auto_mark_enabled": True, "marked": []}
             room["players"][user_id] = player
-        if len(player["card_nums"]) >= 3:
-            return jsonify({"ok": False, "message": "⚠️ አንድ ሰው ከ3 ካርቴላ በላይ መምረጥ አይችልም!"})
+        if len(player["card_nums"]) >= 4:
+            return jsonify({"ok": False, "message": "⚠️ አንድ ሰው ከ4 ካርቴላ በላይ መምረጥ አይችልም!"})
         play_bal, main_bal = get_wallets(user_id, name)
         if play_bal + main_bal < ENTRY_FEE:
             if not player["card_nums"]:
@@ -828,7 +830,7 @@ def api_pick():
             room["status"] = "countdown"
             room["countdown_end"] = time.time() + 60
             threading.Thread(target=begin_game_after_countdown, daemon=True).start()
-        return jsonify({"ok": True, "message": f"✅ ካርቴላ #{card_num} ተመዝግቧል! ({len(player['card_nums'])}/3)"})
+        return jsonify({"ok": True, "message": f"✅ ካርቴላ #{card_num} ተመዝግቧል! ({len(player['card_nums'])}/4)"})
 
 
 def play_inline_markup():

@@ -78,8 +78,8 @@
       font-size: 13px;
       cursor: pointer;
     }
-    .pick-btn.taken { background: rgba(239,68,68,0.22); color: #fca5a5; border-color: rgba(239,68,68,0.4); }
-    .pick-btn.mine { background: #22c55e; color: #052e16; border-color: #4ade80; }
+    .pick-btn.taken { background: #ea580c; color: #fff; border-color: #fb923c; }
+    .pick-btn.mine { background: #16a34a; color: #fff; border-color: #4ade80; }
     .pager { display: flex; gap: 8px; margin-bottom: 10px; }
     .pager button {
       flex: 1;
@@ -253,8 +253,8 @@
     body.play-mode #pickPanel .section-title, body.play-mode #pickPanel #selectedCards, body.play-mode #pickPanel #countdownText { display:none; }
     body.play-mode .card-grid-pick { grid-template-columns:repeat(8,minmax(0,1fr)); gap:6px; max-height:58vh; min-height:48vh; overflow-y:auto; padding:4px; margin:0; scrollbar-width:thin; }
     body.play-mode .pick-btn { min-width:0; min-height:51px; padding:7px 0; border-radius:11px; background:#383451; border:1px solid #595571; color:#fff; font-size:16px; font-weight:800; }
-    body.play-mode .pick-btn.taken { background:#d94708; border-color:#f06420; color:#fff; }
-    body.play-mode .pick-btn.mine { background:#f28a19; border-color:#ffb04a; color:#fff; box-shadow:0 0 0 2px rgba(255,145,75,.28); }
+    body.play-mode .pick-btn.taken { background:#ea580c; border-color:#fb923c; color:#fff; }
+    body.play-mode .pick-btn.mine { background:#16a34a; border-color:#4ade80; color:#fff; box-shadow:0 0 0 2px rgba(74,222,128,.35); }
     /* Before the game starts, show the player's selected card(s) below the 1-400 picker at a compact, non-zoomed size. */
     #selectedCardsPreview { display:none; margin-top:12px; max-width:250px; margin-left:auto; margin-right:auto; }
     #selectedCardsPreview .preview-title { color:#cbd5e1; font-size:11px; font-weight:800; margin:2px 2px 7px; text-align:center; }
@@ -408,8 +408,8 @@
   </div>
 
   <div class="panel" id="pickPanel">
-    <div class="section-title">🎟 እስከ 3 ካርቴላ ይምረጡ (እያንዳንዱ፦ <span id="entryFee">10</span> ብር)</div>
-    <div id="selectedCards" style="margin-bottom:10px;color:#86efac;font-weight:700;">የመረጧቸው፦ 0/3</div>
+    <div class="section-title">🎟 እስከ 4 ካርቴላ ይምረጡ (እያንዳንዱ፦ <span id="entryFee">10</span> ብር)</div>
+    <div id="selectedCards" style="margin-bottom:10px;color:#86efac;font-weight:700;">የመረጧቸው፦ 0/4</div>
     <div id="countdownText" style="margin-bottom:10px;color:#facc15;font-weight:800;"></div>
     <div class="card-grid-pick" id="pickGrid"></div>
     <div id="selectedCardsPreview"></div>
@@ -526,7 +526,7 @@
       const body = document.getElementById("infoText");
       const balance = state ? (state.play_wallet ?? state.balance ?? 0).toFixed(2) : "0.00";
       const content = {
-        rules: ["Game Rules", "PLAY 10 ብር በመጫን ወደ ጨዋታው ይግቡ። እስከ 3 ካርቴላ መምረጥ ይችላሉ። ቁጥሮች ሲወጡ ካርቴላዎን ይከታተሉ፤ BINGO ሲሞላ ስርዓቱ አሸናፊውን በራሱ ያረጋግጣል።"],
+        rules: ["Game Rules", "PLAY 10 ብር በመጫን ወደ ጨዋታው ይግቡ። እስከ 4 ካርቴላ መምረጥ ይችላሉ። ቁጥሮች ሲወጡ ካርቴላዎን ይከታተሉ፤ BINGO ሲሞላ ስርዓቱ አሸናፊውን በራሱ ያረጋግጣል።"],
         wallet: ["Wallet Balance", `የPlay Wallet ቀሪ ሂሳብ፦ ${balance} ብር`],
         profile: ["Profile", `ስም፦ ${user.first_name || "Player"}\nTelegram ID፦ ${user.id}`],
         scores: ["Scores", state && state.last_winner ? `የመጨረሻ አሸናፊ፦ ${state.last_winner.name} — ${Number(state.last_winner.prize).toFixed(2)} ብር` : "ገና የተመዘገበ አሸናፊ የለም።"],
@@ -567,7 +567,6 @@
           btn.classList.add("mine");
         } else if (state.taken_cards.includes(n)) {
           btn.classList.add("taken");
-          btn.innerText = "❌";
         }
         btn.onclick = () => {
           if ((state.my_card_nums || []).includes(n)) {
@@ -593,7 +592,7 @@
       preview.style.display = "block";
       const title = document.createElement("div");
       title.className = "preview-title";
-      title.innerText = `የመረጥካቸው ካርቴላዎች (${cards.length}/3)`;
+      title.innerText = `የመረጥካቸው ካርቴላዎች (${cards.length}/4)`;
       preview.appendChild(title);
       const cols = ["B", "I", "N", "G", "O"];
       cards.forEach((card, cardIndex) => {
@@ -820,13 +819,30 @@
       document.getElementById("prizePool").innerText = `${state.prize.toFixed(2)} ብር`;
       document.getElementById("calledCount").innerText = `${state.called.length}/75`;
       document.getElementById("entryFee").innerText = state.entry_fee;
-      document.getElementById("selectedCards").innerText = `የመረጧቸው፦ ${(state.my_card_nums || []).length}/3`;
+      document.getElementById("selectedCards").innerText = `የመረጧቸው፦ ${(state.my_card_nums || []).length}/4`;
       document.getElementById("countdownText").innerText = state.status === "countdown" ? `⏳ ጨዋታው በ ${state.countdown_remaining} ሰከንድ ውስጥ ይጀምራል` : "";
 
       const wb = document.getElementById("winnerBox");
-      if (state.last_winner) {
-        wb.style.display = "block";
-        wb.innerHTML = `🎉 <b>${state.last_winner.name}</b> በካርቴላ <b>#${state.last_winner.card_num}</b> <b>${state.last_winner.prize.toFixed(2)} ብር</b> አሸንፏል!`;
+      const summary = state.last_round_summary;
+      const summaryActive = !!(summary && summary.expires_at && (summary.remaining_seconds ?? 0) > 0 && summary.round_id !== dismissedWinRoundId);
+      if (state.last_winner && summaryActive) {
+        const winnerKey = `${summary.round_id}:${state.last_winner.name}:${state.last_winner.card_num}`;
+        if (window._lastWinnerKey !== winnerKey) {
+          window._lastWinnerKey = winnerKey;
+          if (window._winnerHideTimer) clearTimeout(window._winnerHideTimer);
+          window._winnerHideTimer = setTimeout(() => {
+            window._winnerExpired = true;
+            const el = document.getElementById("winnerBox");
+            if (el) el.style.display = "none";
+          }, 8000);
+          window._winnerExpired = false;
+        }
+        if (!window._winnerExpired) {
+          wb.style.display = "block";
+          wb.innerHTML = `🎉 <b>${state.last_winner.name}</b> በካርቴላ <b>#${state.last_winner.card_num}</b> <b>${state.last_winner.prize.toFixed(2)} ብር</b> አሸንፏል!`;
+        } else {
+          wb.style.display = "none";
+        }
       } else {
         wb.style.display = "none";
       }
@@ -840,7 +856,7 @@
       document.getElementById("pickTimer").innerText = `${state.status === "countdown" ? state.countdown_remaining : (state.status === "playing" ? "LIVE" : "60")} ${state.status === "playing" ? "" : "s"}`;
       document.querySelector(".topbar").style.display = "none";
       document.querySelector(".stats").style.display = "none";
-      document.getElementById("winnerBox").style.display = showLobby ? "none" : (state.last_winner ? "block" : "none");
+      if (showLobby || !summaryActive || window._winnerExpired) { document.getElementById("winnerBox").style.display = "none"; }
       document.getElementById("bottomNav").style.display = "grid";
       renderWinModal();
       if (showLobby) {
@@ -1049,6 +1065,39 @@
       }
     }
 
+    function playSpeechWithFallback(url, fallbackText) {
+      if (!voiceEnabled) return;
+      stopVoicePlayback();
+      isPlayingAudio = true;
+      const audio = new Audio(url);
+      currentAudio = audio;
+      audio.preload = "auto";
+
+      const done = () => {
+        if (currentAudio === audio) currentAudio = null;
+        isPlayingAudio = false;
+      };
+
+      const tryBrowserSpeech = () => {
+        try {
+          if (window.speechSynthesis && fallbackText) {
+            const utter = new SpeechSynthesisUtterance(fallbackText);
+            utter.lang = "am-ET";
+            utter.onend = done;
+            utter.onerror = () => { playChime(); done(); };
+            speechSynthesis.speak(utter);
+            return;
+          }
+        } catch (_) {}
+        playChime();
+        done();
+      };
+
+      audio.onended = done;
+      audio.onerror = tryBrowserSpeech;
+      audio.play().catch(tryBrowserSpeech);
+    }
+
     function toggleVoice() {
       voiceEnabled = !voiceEnabled;
       const btn = document.getElementById("voiceToggleBtn");
@@ -1060,7 +1109,6 @@
         return;
       }
       getAudioCtx();
-      stopVoicePlayback();
       const calledNums = (state && Array.isArray(state.called)) ? state.called.map(Number) : [];
       const currentRound = state && state.last_round_summary ? state.last_round_summary.round_id : 0;
       lastAnnouncedRound = currentRound;
@@ -1069,9 +1117,9 @@
         const latest = calledNums[calledNums.length - 1];
         spokenQueue.add(latest);
         lastSpokenNumber = latest;
-        enqueueAudioUrl(`/api/tts?n=${encodeURIComponent(latest)}`, true);
+        playSpeechWithFallback(`/api/tts?n=${encodeURIComponent(latest)}`, `${getLetterForNumber(latest)} ${latest}`);
       } else {
-        enqueueAudioUrl("/api/tts?text=" + encodeURIComponent("ድምፅ ተከፍቷል"), true);
+        playSpeechWithFallback("/api/tts?text=" + encodeURIComponent("ድምፅ ተከፍቷል"), "Voice on");
       }
       showToast("✅ የድምፅ ጥሪ ተከፍቷል");
     }
@@ -1081,7 +1129,7 @@
 
     function speakGameStartIfNeeded() {
       const status = state && state.status;
-      const hasCard = !!(state && state.my_card);
+      const hasCard = !!(state && (state.my_card || (state.my_cards && state.my_cards.length)));
       const currentRound = state && state.last_round_summary ? state.last_round_summary.round_id : 0;
       if (status !== "playing" || !hasCard) {
         if (prevStatusForVoice === "playing") {
@@ -1099,9 +1147,9 @@
             const latest = calledNums[calledNums.length - 1];
             spokenQueue.add(latest);
             lastSpokenNumber = latest;
-            enqueueAudioUrl(`/api/tts?n=${encodeURIComponent(latest)}`, true);
+            playSpeechWithFallback(`/api/tts?n=${encodeURIComponent(latest)}`, `${getLetterForNumber(latest)} ${latest}`);
           } else {
-            enqueueAudioUrl("/api/tts?text=" + encodeURIComponent("ጨዋታው ተጀምሯል"), true);
+            playSpeechWithFallback("/api/tts?text=" + encodeURIComponent("ጨዋታው ተጀምሯል"), "Game started");
           }
         }
       }
@@ -1111,34 +1159,24 @@
     function speakNewNumbers(numbers) {
       speakGameStartIfNeeded();
       const status = state && state.status;
-      const hasCard = !!(state && state.my_card);
+      const hasCard = !!(state && (state.my_card || (state.my_cards && state.my_cards.length)));
       if (status !== "playing" || !hasCard) {
         stopVoicePlayback();
         return;
       }
       if (!voiceEnabled || !Array.isArray(numbers) || !numbers.length) return;
+      const nums = numbers.map(Number);
+      const latest = nums[nums.length - 1];
       const currentRound = state && state.last_round_summary ? state.last_round_summary.round_id : 0;
       if (lastAnnouncedRound !== currentRound) {
         lastAnnouncedRound = currentRound;
-        syncSpokenHistoryToCurrent(numbers);
-        const latest = Number(numbers[numbers.length - 1]);
-        if (!spokenQueue.has(latest)) {
-          spokenQueue.add(latest);
-          enqueueAudioUrl(`/api/tts?n=${encodeURIComponent(latest)}`, true);
-          lastSpokenNumber = latest;
-        }
-        return;
+        syncSpokenHistoryToCurrent(nums);
       }
-      const nums = numbers.map(Number);
-      const latest = nums[nums.length - 1];
-      const fresh = nums.filter(n => !spokenQueue.has(n));
-      if (!fresh.length) return;
-      // Drop stale backlog so voice never drags old numbers from behind
-      nums.slice(0, -1).forEach(n => spokenQueue.add(n));
-      if (!spokenQueue.has(latest)) {
+      if (lastSpokenNumber !== latest && !spokenQueue.has(latest)) {
+        nums.slice(0, -1).forEach(n => spokenQueue.add(n));
         spokenQueue.add(latest);
-        enqueueAudioUrl(`/api/tts?n=${encodeURIComponent(latest)}`, true);
         lastSpokenNumber = latest;
+        playSpeechWithFallback(`/api/tts?n=${encodeURIComponent(latest)}`, `${getLetterForNumber(latest)} ${latest}`);
       }
     }
 
