@@ -429,30 +429,23 @@ def finish_round(winner_id):
     update_main_wallet(ADMIN_ID, house_profit)
     room["last_winner"] = {"name": winner["name"], "card_num": winning_card, "prize": prize}
     summary_expires = time.time() + 10
+    last_called_num = called_list[-1] if called_list else None
     room["last_round_summary"] = {
         "round_id": room["round_counter"],
+        "last_called_number": last_called_num,
         "winners": [{
             "user_id": winner_id,
             "name": winner["name"],
             "card_num": winning_card,
             "prize": prize,
             "card": ALL_CARDS[winning_card],
+            "active_number": last_called_num,
         }],
         "called": list(room["called"]),
         "total_seconds": 10,
         "expires_at": summary_expires,
     }
-    winner_msg = (
-        f"🏆 **BINGO! ጨዋታው አልቋል!** 🏆\n\n"
-        f"🎉 አሸናፊ፦ **{winner['name']}**\n"
-        f"🎫 አሸናፊ ካርቴላ፦ **#{winning_card}**\n"
-        f"💰 ወደ Main Wallet የተጨመረው፦ **{prize:.2f} ብር**"
-    )
-    for pid in list(room["players"].keys()):
-        try:
-            bot.send_message(pid, winner_msg, parse_mode="Markdown")
-        except Exception:
-            pass
+    # Winner announcement is shown inside the Mini App modal; skip Telegram chat spam.
     room["players"].clear()
     room["taken_cards"].clear()
     room["pot"] = 0.0

@@ -338,6 +338,7 @@
     .win-cell.free { background:#08bd8c; color:#fff; }
     .win-cell.hit { background:#08bd8c; color:#fff; box-shadow:0 0 0 2px rgba(8,189,140,.35); }
     .win-cell.called-only { background:#f28a19; color:#fff; }
+    .win-active-banner { display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:10px; padding:7px 12px; border-radius:999px; background:rgba(250,204,21,.16); border:1px solid rgba(250,204,21,.55); color:#fde047; font-size:12px; font-weight:900; letter-spacing:.6px; }
     .win-footer { margin-top:16px; text-align:center; }
     .win-countdown-text { font-size:12px; font-weight:800; letter-spacing:1.4px; color:#cbd5e1; margin-bottom:8px; }
     .win-progress { height:7px; width:100%; border-radius:999px; background:rgba(255,255,255,.12); overflow:hidden; }
@@ -456,6 +457,7 @@
       <div class="win-sub" id="winSub">🏆 1 PLAYER WON!</div>
       <div class="win-players" id="winPlayers"></div>
       <div class="win-view-label" id="winViewLabel">WINNING CARTEL VIEW</div>
+      <div class="win-active-banner" id="winActiveBanner">⚡ ACTIVE NUMBER: --</div>
       <div class="win-board-wrap">
         <div class="win-header"><div>B</div><div>I</div><div>N</div><div>G</div><div>O</div></div>
         <div class="win-grid" id="winGrid"></div>
@@ -770,16 +772,38 @@
         `<div class="win-player-chip"><strong>${w.name}</strong><span>ID #${w.card_num} • ${Number(w.prize).toFixed(2)} ብር</span></div>`
       ).join("");
 
+      const calledArr = (summary.called || []).map(Number);
       const firstWinner = winners[0];
       const card = firstWinner.card;
-      const calledSet = new Set((summary.called || []).map(Number));
+      const calledSet = new Set(calledArr);
       document.getElementById("winViewLabel").innerText = `WINNING CARTEL #${firstWinner.card_num} VIEW`;
 
       const grid = document.getElementById("winGrid");
       grid.innerHTML = "";
+      let activeNumInLine = null;
       if (card) {
         const winCoords = getWinningLineCells(card, calledSet);
         const cols = ["B", "I", "N", "G", "O"];
+        const lineNums = new Set();
+        for (let r = 0; r < 5; r++) {
+          for (let ci = 0; ci < cols.length; ci++) {
+            const val = card[cols[ci]][r];
+            if (winCoords.has(`${r},${ci}`) && typeof val === "number") {
+              lineNums.add(Number(val));
+            }
+          }
+        }
+        const rawActive = Number(firstWinner.active_number ?? summary.last_called_number ?? (calledArr.length ? calledArr[calledArr.length - 1] : NaN));
+        if (Number.isFinite(rawActive) && lineNums.has(rawActive)) {
+          activeNumInLine = rawActive;
+        } else {
+          for (let i = calledArr.length - 1; i >= 0; i--) {
+            if (lineNums.has(calledArr[i])) {
+              activeNumInLine = calledArr[i];
+              break;
+            }
+          }
+        }
         for (let r = 0; r < 5; r++) {
           for (let ci = 0; ci < cols.length; ci++) {
             const c = cols[ci];
@@ -799,6 +823,15 @@
             }
             grid.appendChild(cell);
           }
+        }
+      }
+      const activeBanner = document.getElementById("winActiveBanner");
+      if (activeBanner) {
+        if (activeNumInLine !== null) {
+          const activeLetter = activeNumInLine <= 15 ? "B" : activeNumInLine <= 30 ? "I" : activeNumInLine <= 45 ? "N" : activeNumInLine <= 60 ? "G" : "O";
+          activeBanner.innerText = `⚡ ACTIVE NUMBER: ${activeLetter}-${activeNumInLine}`;
+        } else {
+          activeBanner.innerText = "⚡ ACTIVE NUMBER: --";
         }
       }
 
