@@ -556,30 +556,31 @@ def auto_draw_numbers():
             elif not room["pool"]:
                 break
             else:
-                drawn = room["pool"].pop()
-                room["called"].append(drawn)
-                called_set = set(room["called"])
-                for player in room["players"].values():
-                    marked_list = [n for n in player.get("marked", []) if n in called_set]
-                    if player.get("auto_mark_enabled", True) and drawn not in marked_list:
-                        marked_list.append(drawn)
-                    player["marked"] = marked_list
-                pending_win_at = room.get("pending_win_at")
-                if room.get("pending_winner_id") is not None and pending_win_at and time.time() >= pending_win_at:
+                # First, if a winner was already queued on the previous drawn number,
+                # finish the round BEFORE drawing another number so require_last stays valid.
+                if room.get("pending_winner_id") is not None:
                     pw_id = room.pop("pending_winner_id", None)
                     room["pending_win_at"] = None
                     if pw_id is not None and finish_round(pw_id):
                         round_ended = True
-                elif room.get("pending_winner_id") is None:
+                else:
+                    drawn = room["pool"].pop()
+                    room["called"].append(drawn)
+                    called_set = set(room["called"])
+                    for player in room["players"].values():
+                        marked_list = [n for n in player.get("marked", []) if n in called_set]
+                        if player.get("auto_mark_enabled", True) and drawn not in marked_list:
+                            marked_list.append(drawn)
+                        player["marked"] = marked_list
                     for winner_id in list(room["players"].keys()):
                         card_nums = room["players"][winner_id].get("card_nums", [])
                         if any(check_winner(ALL_CARDS[n], room["called"], require_last=True) for n in card_nums):
                             room["pending_winner_id"] = winner_id
-                            room["pending_win_at"] = time.time() + 2.2
+                            room["pending_win_at"] = time.time() + 2.0
                             break
         if round_ended:
             break
-        time.sleep(0.5 if drawn is None else 4)
+        time.sleep(2.0 if room.get('pending_winner_id') is not None else (0.5 if drawn is None else 4))
 
     with room_lock:
         if room["status"] == "playing":
@@ -1408,7 +1409,7 @@ def invite_cmd(message):
     link = f"https://t.me/{bot_username}?start={user_id}"
     invited_count, bonus_earned = get_referral_stats(user_id)
     msg_text = (
-        "🎁 የዛሬ ቢንጎ መጋበዣ ሊንክ (Referral System)\n"
+        "🎁 የመጋበዣ ሊንክ (Referral System)\n"
         "━━━━━━━━━━━━━━━━━━\n"
         "ጓደኞችዎን ይጋብዙ እና በእያንዳንዱ  በሚቀላቀሉት ጓደኛ ቦነስ ያግኙ!\n\n"
         "💵 እርስዎ 20 ETB፣ ጓደኛዎ ደግሞ 10 ETB ያገኛሉ!\n\n"
