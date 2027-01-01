@@ -8,7 +8,7 @@ import threading
 import time
 import requests
 import telebot
-from flask import Flask, jsonify, render_template, request, send_from_directory
+from flask import Flask, jsonify, request, send_file, send_from_directory
 from telebot import types
 
 TOKEN = os.environ.get("BOT_TOKEN", "").strip()
@@ -599,10 +599,39 @@ def auto_draw_numbers():
 
 @app.route('/')
 def home():
-    root_index = os.path.join(app.root_path, "index.html")
-    if os.path.isfile(root_index):
-        return send_from_directory(app.root_path, "index.html")
-    return render_template("index.html")
+    # Resolve index.html relative to this Python file, not the process working
+    # directory (Gunicorn/Render may start from a different directory).
+    root_index = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
+    if not os.path.isfile(root_index):
+        app.logger.error("index.html is missing: %s", root_index)
+        return "Zare Bingo app files are incomplete: index.html is missing.", 503
+    response = send_file(root_index, mimetype="text/html", conditional=True)
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
+
+@app.route('/healthz')
+def healthz():
+    return jsonify({"ok": True, "service": "zare-bingo", "webapp_url": WEBAPP_URL})
+
+
+@app.route('/api/claim', methods=['POST'])
+def api_claim():
+    data = request.get_json(silent=True) or {}
+    try:
+        user_id = int(data.get("user_id", 0))
+    except (TypeError, ValueError):
+        user_id = 0
+    if not user_id:
+        return jsonify({"ok": False, "message": "የተጠቃሚ መለያ አልተገኘም።"}), 400
+    with room_lock:
+        if room.get("status") != "playing":
+            return jsonify({"ok": False, "message": "አሁን ጨዋታ አይካሄድም።"})
+        result = finish_round(user_id)
+    if not result:
+        return jsonify({"ok": False, "message": "BINGO አልተሟላም፤ የወጡትን ቁጥሮች ያረጋግጡ።"})
+    return jsonify({"ok": True, "bingo": True, "message": f"🏆 BINGO! {result['prize']:.2f} ብር Main Wallet ላይ ተጨምሯል!"})
 
 
 

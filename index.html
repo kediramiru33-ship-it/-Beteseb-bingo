@@ -473,11 +473,18 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const tg = window.Telegram.WebApp;
-    tg.ready();
-    tg.expand();
+    // Telegram's SDK can occasionally load late or be blocked by an in-app browser.
+    // Keep the page from crashing before the UI is rendered.
+    const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : {
+      initDataUnsafe: {}, ready: function(){}, expand: function(){},
+      MainButton: { hide: function(){}, show: function(){}, setText: function(){} },
+      BackButton: { hide: function(){}, show: function(){}, onClick: function(){} }
+    };
+    try { tg.ready(); tg.expand(); } catch (e) { console.warn("Telegram WebApp init:", e); }
 
-    const user = (tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user : { id: 7211055290, first_name: "Player" };
+    // Never impersonate the bot owner when the app is opened outside Telegram.
+    const tgUser = (tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user : null;
+    const user = tgUser ? tgUser : { id: 0, first_name: "Player" };
     let state = null;
     let voiceEnabled = false;
     let lastSpokenNumber = null;
