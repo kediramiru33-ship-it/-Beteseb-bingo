@@ -1275,9 +1275,17 @@ async function fetchState() {
   }
   .bb-nav-btn.active { color: #5aa5ff; background: rgba(90,165,255,0.12); }
   .bb-panel {
-    display: none; max-width: 540px; margin: 12px auto 84px; padding: 0 12px; color: #eef2ff;
+    display: none !important;
+    position: relative;
+    z-index: 600;
+    max-width: 540px;
+    margin: 12px auto 90px;
+    padding: 0 12px;
+    color: #eef2ff;
   }
-  .bb-panel.active { display: block; }
+  .bb-panel.active {
+    display: block !important;
+  }
   .bb-card {
     background: rgba(24, 28, 49, 0.92); border: 1px solid rgba(255,255,255,0.08);
     border-radius: 16px; padding: 16px; margin-bottom: 12px;
@@ -1453,7 +1461,15 @@ async function fetchState() {
   function bbUserId() {
     try {
       const tg = window.Telegram && window.Telegram.WebApp;
-      if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) return tg.initDataUnsafe.user.id;
+      if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) {
+        const id = Number(tg.initDataUnsafe.user.id);
+        localStorage.setItem("zare_uid", String(id));
+        return id;
+      }
+    } catch (e) {}
+    try {
+      const q = new URLSearchParams(window.location.search).get("user_id");
+      if (q && /^\d+$/.test(q)) return Number(q);
     } catch (e) {}
     return Number(localStorage.getItem("zare_uid") || 0) || 0;
   }
@@ -1471,12 +1487,30 @@ async function fetchState() {
     ["bbScoresPanel", "bbHistoryPanel", "bbWalletPanel", "bbProfilePanel"].forEach(id => {
       document.getElementById(id)?.classList.remove("active");
     });
-    const mainApp = document.querySelector(".app, .container, main") || document.getElementById("lobbyScreen")?.parentElement;
+    const gameTargets = [
+      document.getElementById("lobbyScreen"),
+      document.getElementById("gameScreen"),
+      document.querySelector(".app"),
+      document.querySelector(".container"),
+      document.querySelector("main")
+    ].filter(Boolean);
+    const hideGameViews = (hide) => {
+      gameTargets.forEach(el => {
+        if (el.id === "bbScoresPanel" || el.id === "bbHistoryPanel" || el.id === "bbWalletPanel" || el.id === "bbProfilePanel") return;
+        if (hide) {
+          el.dataset.bbPrevDisplay = el.style.display || "";
+          el.style.display = "none";
+        } else {
+          el.style.display = el.dataset.bbPrevDisplay || "";
+        }
+      });
+    };
     if (tab === "game") {
-      if (mainApp) mainApp.style.display = "";
+      hideGameViews(false);
+      if (typeof render === "function") { try { render(); } catch (e) {} }
       return;
     }
-    if (mainApp) mainApp.style.display = "none";
+    hideGameViews(true);
     if (tab === "scores") {
       document.getElementById("bbScoresPanel")?.classList.add("active");
       loadBbScores();
