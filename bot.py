@@ -1408,7 +1408,7 @@ def invite_cmd(message):
     link = f"https://t.me/{bot_username}?start={user_id}"
     invited_count, bonus_earned = get_referral_stats(user_id)
     msg_text = (
-        "🎁 የመጋበዣ ሊንክ (Referral System)\n"
+        "🎁 የዛሬ ቢንጎ መጋበዣ ሊንክ (Referral System)\n"
         "━━━━━━━━━━━━━━━━━━\n"
         "ጓደኞችዎን ይጋብዙ እና በእያንዳንዱ  በሚቀላቀሉት ጓደኛ ቦነስ ያግኙ!\n\n"
         "💵 እርስዎ 20 ETB፣ ጓደኛዎ ደግሞ 10 ETB ያገኛሉ!\n\n"
