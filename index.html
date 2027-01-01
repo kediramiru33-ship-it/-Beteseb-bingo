@@ -314,7 +314,7 @@
 
     #pickPanel, #gamePanel { display:none; }
     @media(max-height:700px) { .welcome { margin:48px 0 42px; } .stake-card { padding:36px 24px 42px; } .gold-line { margin:24px auto 34px; } .wallet-title { margin-top:38px; } }
-    .win-modal { position:fixed; inset:0; z-index:60; background:rgba(5,7,20,.82); backdrop-filter:blur(6px); display:none; align-items:center; justify-content:center; padding:16px; overflow-y:auto; }
+    .win-modal { position:fixed; inset:0; z-index:1300; background:rgba(5,7,20,.82); backdrop-filter:blur(6px); display:none; align-items:center; justify-content:center; padding:16px; overflow-y:auto; }
     .win-modal.open { display:flex; }
     .win-card { width:100%; max-width:390px; background:linear-gradient(180deg,#231d3d 0%,#141328 100%); border:1px solid rgba(255,255,255,.14); border-radius:28px; padding:22px 18px 20px; box-shadow:0 24px 60px rgba(0,0,0,.55); color:#fff; }
     .win-crown { text-align:center; font-size:34px; line-height:1; margin-bottom:6px; }
@@ -785,11 +785,8 @@ async function fetchState() {
         return;
       }
       announceBingoOnce(summary);
-      const remaining = Math.min(10, Math.max(0, Number(summary.remaining_seconds ?? 10)));
-      if (remaining <= 0 && state.status !== "waiting") {
-        modal.classList.remove("open");
-        return;
-      }
+      const totalSecCheck = Math.max(1, Number(summary.total_seconds || 14));
+      const remaining = Math.min(totalSecCheck, Math.max(0, Number(summary.remaining_seconds ?? totalSecCheck)));
 
       const winners = summary.winners;
       document.getElementById("winSub").innerText = `🏆 ${winners.length} ${winners.length === 1 ? "PLAYER" : "PLAYERS"} WON!`;
@@ -1789,6 +1786,40 @@ async function fetchState() {
     border-radius: 4px !important;
   }
 </style>
+
+
+<script>
+(function() {
+  function highlightWinModalGrid() {
+    const modal = document.getElementById("winModal");
+    if (!modal || !modal.classList.contains("open")) return;
+    const summary = (window.state && window.state.last_round_summary) || window.__lastRoundSummary || null;
+    if (!summary || !summary.winners || !summary.winners.length) return;
+    const w = summary.winners[0];
+    const winLine = new Set((Array.isArray(w.winning_line) ? w.winning_line : []).map(Number));
+    const activeNum = Number(w.active_number ?? summary.last_called_number ?? 0);
+    const grid = document.getElementById("winGrid");
+    if (!grid) return;
+    grid.querySelectorAll(".win-cell").forEach(cell => {
+      const txt = (cell.textContent || "").trim();
+      const val = Number(txt);
+      cell.classList.remove("active-win-num");
+      if (Number.isInteger(val) && winLine.has(val)) {
+        cell.classList.add("hit", "win-line");
+      }
+      if (Number.isInteger(val) && activeNum && val === activeNum) {
+        cell.classList.add("hit", "win-line", "active-win-num");
+        cell.style.background = "#15803d";
+        cell.style.color = "#fef08a";
+        cell.style.border = "2.5px solid #facc15";
+        cell.style.boxShadow = "0 0 0 2px rgba(250,204,21,.45), 0 0 12px rgba(250,204,21,.8)";
+      }
+    });
+  }
+  const obs = new MutationObserver(() => highlightWinModalGrid());
+  obs.observe(document.body, { childList: true, subtree: true, attributes: true });
+})();
+</script>
 
 </body>
 </html>
