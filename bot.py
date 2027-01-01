@@ -451,10 +451,14 @@ def finish_round(winner_id):
         return None
     winner = room["players"][winner_id]
     called_list = list(room.get("called", []))
-    winning_card = next(
-        (n for n in winner["card_nums"] if check_winner(ALL_CARDS[n], called_list, require_last=True)),
-        None,
-    )
+    winning_card = None
+    winning_line_nums = None
+    for n in winner["card_nums"]:
+        line_nums = get_winning_line(ALL_CARDS[n], called_list, require_last=True)
+        if line_nums is not None:
+            winning_card = n
+            winning_line_nums = line_nums
+            break
     if winning_card is None:
         return None
     room["status"] = "waiting"
@@ -477,6 +481,7 @@ def finish_round(winner_id):
             "prize": prize,
             "card": ALL_CARDS[winning_card],
             "active_number": last_called_num,
+            "winning_line": winning_line_nums or [],
         }],
         "called": list(room["called"]),
         "total_seconds": 10,

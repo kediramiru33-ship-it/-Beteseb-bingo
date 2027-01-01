@@ -1633,5 +1633,133 @@ async function fetchState() {
 })();
 </script>
 
+
+<style id="compactTwoColCardsStyle">
+  /* Show selected player cartelas in a compact 2-column grid (2x2 for 4 cards) */
+  #bingoBoard.player-cards,
+  .player-cards {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    align-items: start !important;
+    width: 100% !important;
+  }
+  .player-card {
+    margin-bottom: 0 !important;
+    padding: 5px !important;
+    border-radius: 12px !important;
+    min-width: 0 !important;
+  }
+  .cartela-pill-wrap {
+    margin-top: 0 !important;
+    margin-bottom: 3px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 4px !important;
+  }
+  .cartela-pill {
+    font-size: 9px !important;
+    padding: 2px 7px !important;
+    margin: 0 !important;
+    white-space: nowrap !important;
+  }
+  .player-card .bingo-board {
+    gap: 2px !important;
+  }
+  .player-card .cell,
+  .player-card .bingo-cell,
+  .player-card .card-cell {
+    font-size: 10px !important;
+    padding: 2px 0 !important;
+    min-height: 22px !important;
+    line-height: 1.1 !important;
+    border-radius: 5px !important;
+  }
+  @media (max-width: 360px) {
+    #bingoBoard.player-cards,
+    .player-cards {
+      gap: 4px !important;
+    }
+    .player-card .cell,
+    .player-card .bingo-cell,
+    .player-card .card-cell {
+      font-size: 9px !important;
+      min-height: 20px !important;
+    }
+  }
+</style>
+
+
+<style id="activeNumberInGreenLineStyle">
+  .win-board-wrap .cell.win-line,
+  .win-board-wrap .bingo-cell.win-line,
+  .win-board-wrap .card-cell.win-line,
+  .player-card .cell.win-line {
+    background: #16a34a !important;
+    color: #ffffff !important;
+    border-color: #4ade80 !important;
+    font-weight: 900 !important;
+  }
+  .win-board-wrap .cell.active-win-num,
+  .win-board-wrap .bingo-cell.active-win-num,
+  .win-board-wrap .card-cell.active-win-num,
+  .player-card .cell.active-win-num {
+    background: #15803d !important;
+    color: #fef08a !important;
+    border: 2.5px solid #facc15 !important;
+    box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.45), 0 0 12px rgba(250, 204, 21, 0.75) !important;
+    transform: scale(1.05);
+    position: relative;
+    z-index: 3;
+  }
+</style>
+<script>
+(function() {
+  function syncWinnerActiveNumber() {
+    const wrap = document.querySelector(".win-board-wrap");
+    if (!wrap) return;
+    const summary = window.__lastRoundSummary || null;
+    const winner = summary && Array.isArray(summary.winners) && summary.winners[0];
+    const activeNum = Number((winner && winner.active_number) ?? (summary && summary.last_called_number) ?? 0);
+    const winLine = new Set((winner && Array.isArray(winner.winning_line) ? winner.winning_line : []).map(Number));
+
+    wrap.querySelectorAll(".cell, .bingo-cell, .card-cell, td, button").forEach(el => {
+      const txt = (el.textContent || "").trim();
+      const val = Number(txt);
+      if (!Number.isInteger(val) || val < 1 || val > 75) return;
+      el.classList.remove("active-win-num");
+      if (winLine.size && winLine.has(val)) {
+        el.classList.add("win-line");
+      }
+      if (activeNum && val === activeNum) {
+        el.classList.add("win-line", "active-win-num");
+      }
+    });
+  }
+
+  const origFetch = window.fetch;
+  if (typeof origFetch === "function") {
+    window.fetch = async function(...args) {
+      const res = await origFetch.apply(this, args);
+      const url = String(args[0] || "");
+      if (url.includes("/api/state")) {
+        try {
+          const clone = res.clone();
+          const data = await clone.json();
+          if (data && data.last_round_summary) {
+            window.__lastRoundSummary = data.last_round_summary;
+            setTimeout(syncWinnerActiveNumber, 30);
+          }
+        } catch (e) {}
+      }
+      return res;
+    };
+  }
+  const obs = new MutationObserver(() => syncWinnerActiveNumber());
+  obs.observe(document.body, { childList: true, subtree: true });
+})();
+</script>
+
 </body>
 </html>
