@@ -1702,8 +1702,51 @@ def run_web():
     app.run(host="0.0.0.0", port=port)
 
 
-setup_bot_commands()
-threading.Thread(target=run_web, daemon=True).start()
+def _ensure_tts_prewarm_once():
+    if os.environ.get("DISABLE_TTS_PREWARM", "").strip() == "1":
+        return
+    threading.Thread(target=_prewarm_bingo_tts, daemon=True).start()
 
-print("ዛሬ ቢንጎ (Zare Bingo) Mini App + Menu/Deposit/Withdraw Bot ስራ ጀምሯል...")
-bot.infinity_polling(skip_pending=True)
+
+# Under gunicorn, only start polling if ENABLE_BOT_POLLING=1 is explicitly set
+# (recommended: keep a single worker/service polling so 409 Conflict never happens).
+_polling_started = False
+_polling_lock = threading.Lock()
+
+
+def start_bot_polling_once():
+    global _polling_started
+    with _polling_lock:
+        if _polling_started:
+            return
+        _polling_started = True
+    try:
+        bot.delete_webhook(drop_pending_updates=False)
+    except Exception:
+        pass
+    setup_bot_commands()
+    _ensure_tts_prewarm_once()
+
+    def _poll_loop():
+        backoff = 5
+        while True:
+            try:
+                bot.infinity_polling(skip_pending=True, timeout=25, long_polling_timeout=20)
+                backoff = 5
+            except Exception as e:
+                err_s = str(e)
+                if "409" in err_s or "Conflict" in err_s:
+                    # Another instance holds getUpdates; back off longer instead of tight restart loop
+                    time.sleep(min(60, backoff))
+                    backoff = min(60, backoff * 2)
+                else:
+                    time.sleep(5)
+
+    threading.Thread(target=_poll_loop, daemon=True).start()
+
+
+if os.environ.get("ENABLE_BOT_POLLING", "1").strip().lower() in ("1", "true", "yes", "on"):
+    start_bot_polling_once()
+
+if __name__ == "__main__":
+    run_web()
