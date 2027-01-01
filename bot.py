@@ -8,7 +8,7 @@ import threading
 import time
 import requests
 import telebot
-from flask import Flask, jsonify, request, send_file, send_from_directory
+from flask import Flask, jsonify, render_template, request, send_from_directory
 from telebot import types
 
 TOKEN = os.environ.get("BOT_TOKEN", "").strip()
@@ -471,7 +471,7 @@ def finish_round(winner_id):
     update_main_wallet(winner_id, prize)
     update_main_wallet(ADMIN_ID, house_profit)
     room["last_winner"] = {"name": winner["name"], "card_num": winning_card, "prize": prize}
-    summary_expires = time.time() + 14
+    summary_expires = time.time() + 10
     last_called_num = called_list[-1] if called_list else None
     room["last_round_summary"] = {
         "round_id": room["round_counter"],
@@ -486,7 +486,7 @@ def finish_round(winner_id):
             "winning_line": winning_line_nums or [],
         }],
         "called": list(room["called"]),
-        "total_seconds": 14,
+        "total_seconds": 10,
         "expires_at": summary_expires,
     }
     game_code = f"BB{room['round_counter']:04d}"
@@ -556,31 +556,30 @@ def auto_draw_numbers():
             elif not room["pool"]:
                 break
             else:
-                # First, if a winner was already queued on the previous drawn number,
-                # finish the round BEFORE drawing another number so require_last stays valid.
-                if room.get("pending_winner_id") is not None:
+                drawn = room["pool"].pop()
+                room["called"].append(drawn)
+                called_set = set(room["called"])
+                for player in room["players"].values():
+                    marked_list = [n for n in player.get("marked", []) if n in called_set]
+                    if player.get("auto_mark_enabled", True) and drawn not in marked_list:
+                        marked_list.append(drawn)
+                    player["marked"] = marked_list
+                pending_win_at = room.get("pending_win_at")
+                if room.get("pending_winner_id") is not None and pending_win_at and time.time() >= pending_win_at:
                     pw_id = room.pop("pending_winner_id", None)
                     room["pending_win_at"] = None
                     if pw_id is not None and finish_round(pw_id):
                         round_ended = True
-                else:
-                    drawn = room["pool"].pop()
-                    room["called"].append(drawn)
-                    called_set = set(room["called"])
-                    for player in room["players"].values():
-                        marked_list = [n for n in player.get("marked", []) if n in called_set]
-                        if player.get("auto_mark_enabled", True) and drawn not in marked_list:
-                            marked_list.append(drawn)
-                        player["marked"] = marked_list
+                elif room.get("pending_winner_id") is None:
                     for winner_id in list(room["players"].keys()):
                         card_nums = room["players"][winner_id].get("card_nums", [])
                         if any(check_winner(ALL_CARDS[n], room["called"], require_last=True) for n in card_nums):
                             room["pending_winner_id"] = winner_id
-                            room["pending_win_at"] = time.time() + 2.0
+                            room["pending_win_at"] = time.time() + 2.2
                             break
         if round_ended:
             break
-        time.sleep(2.0 if room.get('pending_winner_id') is not None else (0.5 if drawn is None else 4))
+        time.sleep(0.5 if drawn is None else 4)
 
     with room_lock:
         if room["status"] == "playing":
@@ -599,39 +598,10 @@ def auto_draw_numbers():
 
 @app.route('/')
 def home():
-    # Resolve index.html relative to this Python file, not the process working
-    # directory (Gunicorn/Render may start from a different directory).
-    root_index = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
-    if not os.path.isfile(root_index):
-        app.logger.error("index.html is missing: %s", root_index)
-        return "Zare Bingo app files are incomplete: index.html is missing.", 503
-    response = send_file(root_index, mimetype="text/html", conditional=True)
-    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    response.headers["Pragma"] = "no-cache"
-    return response
-
-
-@app.route('/healthz')
-def healthz():
-    return jsonify({"ok": True, "service": "zare-bingo", "webapp_url": WEBAPP_URL})
-
-
-@app.route('/api/claim', methods=['POST'])
-def api_claim():
-    data = request.get_json(silent=True) or {}
-    try:
-        user_id = int(data.get("user_id", 0))
-    except (TypeError, ValueError):
-        user_id = 0
-    if not user_id:
-        return jsonify({"ok": False, "message": "የተጠቃሚ መለያ አልተገኘም።"}), 400
-    with room_lock:
-        if room.get("status") != "playing":
-            return jsonify({"ok": False, "message": "አሁን ጨዋታ አይካሄድም።"})
-        result = finish_round(user_id)
-    if not result:
-        return jsonify({"ok": False, "message": "BINGO አልተሟላም፤ የወጡትን ቁጥሮች ያረጋግጡ።"})
-    return jsonify({"ok": True, "bingo": True, "message": f"🏆 BINGO! {result['prize']:.2f} ብር Main Wallet ላይ ተጨምሯል!"})
+    root_index = os.path.join(app.root_path, "index.html")
+    if os.path.isfile(root_index):
+        return send_from_directory(app.root_path, "index.html")
+    return render_template("index.html")
 
 
 
@@ -832,10 +802,7 @@ def api_state():
                     **room["last_round_summary"],
                     "remaining_seconds": max(0, int(room["last_round_summary"]["expires_at"] - time.time())),
                 }
-                if room.get("last_round_summary") and (
-                    time.time() < room["last_round_summary"].get("expires_at", 0)
-                    or room["status"] == "waiting"
-                )
+                if room.get("last_round_summary") and time.time() < room["last_round_summary"].get("expires_at", 0)
                 else None
             ),
             "can_spectate": True,
@@ -1731,51 +1698,8 @@ def run_web():
     app.run(host="0.0.0.0", port=port)
 
 
-def _ensure_tts_prewarm_once():
-    if os.environ.get("DISABLE_TTS_PREWARM", "").strip() == "1":
-        return
-    threading.Thread(target=_prewarm_bingo_tts, daemon=True).start()
+setup_bot_commands()
+threading.Thread(target=run_web, daemon=True).start()
 
-
-# Under gunicorn, only start polling if ENABLE_BOT_POLLING=1 is explicitly set
-# (recommended: keep a single worker/service polling so 409 Conflict never happens).
-_polling_started = False
-_polling_lock = threading.Lock()
-
-
-def start_bot_polling_once():
-    global _polling_started
-    with _polling_lock:
-        if _polling_started:
-            return
-        _polling_started = True
-    try:
-        bot.delete_webhook(drop_pending_updates=False)
-    except Exception:
-        pass
-    setup_bot_commands()
-    _ensure_tts_prewarm_once()
-
-    def _poll_loop():
-        backoff = 5
-        while True:
-            try:
-                bot.infinity_polling(skip_pending=True, timeout=25, long_polling_timeout=20)
-                backoff = 5
-            except Exception as e:
-                err_s = str(e)
-                if "409" in err_s or "Conflict" in err_s:
-                    # Another instance holds getUpdates; back off longer instead of tight restart loop
-                    time.sleep(min(60, backoff))
-                    backoff = min(60, backoff * 2)
-                else:
-                    time.sleep(5)
-
-    threading.Thread(target=_poll_loop, daemon=True).start()
-
-
-if os.environ.get("ENABLE_BOT_POLLING", "1").strip().lower() in ("1", "true", "yes", "on"):
-    start_bot_polling_once()
-
-if __name__ == "__main__":
-    run_web()
+print("ዛሬ ቢንጎ (Zare Bingo) Mini App + Menu/Deposit/Withdraw Bot ስራ ጀምሯል...")
+bot.infinity_polling(skip_pending=True)
