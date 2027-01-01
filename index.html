@@ -384,7 +384,7 @@
     </div>
   </section>
 
-  <div class="bottom-nav" id="bottomNav">
+  <div class="bottom-nav" id="bottomNav" style="display:none !important;">
     <button class="nav-btn active" onclick="navTo('GAME')"><span class="nav-icon">🎮</span><span>GAME</span></button>
     <button class="nav-btn" onclick="navTo('SCORES')"><span class="nav-icon">🏆</span><span>SCORES</span></button>
     <button class="nav-btn" onclick="navTo('HISTORY')"><span class="nav-icon">🕒</span><span>HISTORY</span></button>
@@ -914,7 +914,7 @@ async function fetchState() {
       document.querySelector(".topbar").style.display = "none";
       document.querySelector(".stats").style.display = "none";
       if (showLobby || !summaryActive || window._winnerExpired) { document.getElementById("winnerBox").style.display = "none"; }
-      document.getElementById("bottomNav").style.display = "grid";
+      const _oldNav = document.getElementById("bottomNav"); if (_oldNav) _oldNav.style.display = "none";
       renderWinModal();
       if (showLobby) {
         document.getElementById("pickPanel").style.display = "none";
@@ -1818,6 +1818,48 @@ async function fetchState() {
   }
   const obs = new MutationObserver(() => highlightWinModalGrid());
   obs.observe(document.body, { childList: true, subtree: true, attributes: true });
+})();
+</script>
+
+
+<style id="bbNavFixStyle">
+  #bottomNav { display: none !important; }
+  body.bb-themed,
+  .app,
+  .container,
+  #pickPanel,
+  #gamePanel {
+    padding-bottom: 108px !important;
+  }
+  #winModal.open {
+    display: flex !important;
+    z-index: 1500 !important;
+  }
+</style>
+
+
+<script>
+(function() {
+  let lastAutoOpenedRound = null;
+  function checkForceWinModal() {
+    const st = window.state;
+    const summary = st && st.last_round_summary;
+    if (!summary || !Array.isArray(summary.winners) || !summary.winners.length) return;
+    if (typeof dismissedWinRoundId !== "undefined" && summary.round_id === dismissedWinRoundId) return;
+    if (lastAutoOpenedRound === summary.round_id) return;
+    lastAutoOpenedRound = summary.round_id;
+    if (typeof switchBbTab === "function") {
+      switchBbTab("game");
+    }
+    const modal = document.getElementById("winModal");
+    if (modal) {
+      if (typeof renderWinModal === "function") {
+        try { renderWinModal(); } catch (e) {}
+      }
+      modal.classList.add("open");
+    }
+  }
+  setInterval(checkForceWinModal, 500);
 })();
 </script>
 

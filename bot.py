@@ -803,7 +803,10 @@ def api_state():
                     **room["last_round_summary"],
                     "remaining_seconds": max(0, int(room["last_round_summary"]["expires_at"] - time.time())),
                 }
-                if room.get("last_round_summary") and time.time() < room["last_round_summary"].get("expires_at", 0)
+                if room.get("last_round_summary") and (
+                    time.time() < room["last_round_summary"].get("expires_at", 0)
+                    or room["status"] == "waiting"
+                )
                 else None
             ),
             "can_spectate": True,
