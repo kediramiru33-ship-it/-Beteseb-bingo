@@ -38,8 +38,14 @@ withdraw_states = {}
 transfer_states = {}
 
 
+DB_PATH = os.environ.get("DB_PATH", "bingo_wallet.db").strip() or "bingo_wallet.db"
+
+
 def get_db_conn():
-    conn = sqlite3.connect("bingo_wallet.db", timeout=15, check_same_thread=False)
+    db_dir = os.path.dirname(DB_PATH)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=15, check_same_thread=False)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     return conn
@@ -156,6 +162,33 @@ def init_db():
                     invited_user_id INTEGER PRIMARY KEY,
                     referrer_id INTEGER NOT NULL,
                     created_at TEXT DEFAULT (datetime('now'))
+                )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS game_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    game_code TEXT NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    stake REAL NOT NULL,
+                    cards_json TEXT NOT NULL,
+                    prize REAL NOT NULL,
+                    winners_count INTEGER NOT NULL DEFAULT 1,
+                    result TEXT NOT NULL,
+                    created_at TEXT DEFAULT (datetime('now'))
+                )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS coupons (
+                    code TEXT PRIMARY KEY,
+                    amount REAL NOT NULL,
+                    wallet_type TEXT NOT NULL DEFAULT 'play',
+                    max_uses INTEGER NOT NULL DEFAULT 1,
+                    used_count INTEGER NOT NULL DEFAULT 0,
+                    active INTEGER NOT NULL DEFAULT 1
+                )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS coupon_redemptions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code TEXT NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    amount REAL NOT NULL,
+                    redeemed_at TEXT DEFAULT (datetime('now')),
+                    UNIQUE(code, user_id)
                 )""")
     conn.commit()
     conn.close()
@@ -379,7 +412,7 @@ def num_label(n):
     return f"{letter}-{n}"
 
 
-def check_winner(card, called, require_last=False):
+def get_winning_line(card, called, require_last=False):
     cols = ['B', 'I', 'N', 'G', 'O']
     called_list = list(called or [])
     called_set = set(called_list)
@@ -402,10 +435,14 @@ def check_winner(card, called, require_last=False):
     for vals, hits in lines:
         if all(hits):
             if not require_last:
-                return True
+                return [v for v in vals if isinstance(v, int)]
             if last_num is not None and last_num in vals:
-                return True
-    return False
+                return [v for v in vals if isinstance(v, int)]
+    return None
+
+
+def check_winner(card, called, require_last=False):
+    return get_winning_line(card, called, require_last=require_last) is not None
 
 
 def finish_round(winner_id):
@@ -445,6 +482,29 @@ def finish_round(winner_id):
         "total_seconds": 10,
         "expires_at": summary_expires,
     }
+    game_code = f"BB{room['round_counter']:04d}"
+    try:
+        h_conn = get_db_conn()
+        hc = h_conn.cursor()
+        for pid, pdata in room["players"].items():
+            is_winner = (pid == winner_id)
+            hc.execute(
+                """INSERT INTO game_history (game_code, user_id, stake, cards_json, prize, winners_count, result)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    game_code,
+                    pid,
+                    float(ENTRY_FEE),
+                    ",".join(str(x) for x in pdata.get("card_nums", [])),
+                    float(prize if is_winner else 0.0),
+                    1,
+                    "Won" if is_winner else "Lost",
+                ),
+            )
+        h_conn.commit()
+        h_conn.close()
+    except Exception:
+        pass
     # Winner announcement is shown inside the Mini App modal; skip Telegram chat spam.
     room["pool"].clear()
     room["players"].clear()
@@ -782,6 +842,140 @@ def api_mark():
 
 
 
+
+
+@app.route('/api/wallet-history')
+def api_wallet_history():
+    user_id = int(request.args.get("user_id", 0) or 0)
+    if not user_id:
+        return jsonify({"ok": True, "transactions": [], "redemptions": []})
+    conn = get_db_conn()
+    try:
+        c = conn.cursor()
+        txs = []
+        for ref_code, amt, provider, verified_at in c.execute(
+            "SELECT ref_code, amount, provider, verified_at FROM used_receipts WHERE user_id=? ORDER BY rowid DESC LIMIT 20",
+            (user_id,),
+        ).fetchall():
+            txs.append({"type": "Deposit", "amount": float(amt or 0), "status": "Approved", "date": verified_at or "", "ref": ref_code})
+        for wid, amt, status, created_at in c.execute(
+            "SELECT id, amount, status, created_at FROM pending_withdrawals WHERE user_id=? ORDER BY id DESC LIMIT 20",
+            (user_id,),
+        ).fetchall():
+            st = "Approved" if status == "approved" else ("Rejected" if status == "rejected" else "Pending")
+            txs.append({"type": "Withdraw", "amount": float(amt or 0), "status": st, "date": created_at or "", "ref": f"W{wid}"})
+        redemptions = [
+            {"code": r[0], "amount": float(r[1] or 0), "date": r[2] or ""}
+            for r in c.execute(
+                "SELECT code, amount, redeemed_at FROM coupon_redemptions WHERE user_id=? ORDER BY id DESC LIMIT 20",
+                (user_id,),
+            ).fetchall()
+        ]
+        return jsonify({"ok": True, "transactions": txs, "redemptions": redemptions})
+    finally:
+        conn.close()
+
+
+@app.route('/api/game-history')
+def api_game_history():
+    user_id = int(request.args.get("user_id", 0) or 0)
+    conn = get_db_conn()
+    try:
+        c = conn.cursor()
+        total_games = int((c.execute("SELECT COUNT(*) FROM game_history").fetchone() or [0])[0] or 0)
+        games_won = int((c.execute("SELECT COUNT(*) FROM game_history WHERE user_id=? AND result='Won'", (user_id,)).fetchone() or [0])[0] or 0)
+        total_earning = float((c.execute("SELECT COALESCE(SUM(prize), 0) FROM game_history WHERE user_id=? AND result='Won'", (user_id,)).fetchone() or [0])[0] or 0)
+        rows = c.execute(
+            """SELECT game_code, stake, cards_json, prize, winners_count, result, created_at
+               FROM game_history WHERE user_id=? ORDER BY id DESC LIMIT 25""",
+            (user_id,),
+        ).fetchall()
+        items = [
+            {
+                "code": r[0],
+                "stake": float(r[1] or ENTRY_FEE),
+                "cards": r[2] or "",
+                "prize": float(r[3] or 0),
+                "winners": int(r[4] or 1),
+                "result": r[5] or "Lost",
+                "date": r[6] or "",
+            }
+            for r in rows
+        ]
+        invites, _bonus = get_referral_stats(user_id) if user_id else (0, 0.0)
+        return jsonify({
+            "ok": True,
+            "total_games": total_games,
+            "games_won": games_won,
+            "total_earning": total_earning,
+            "total_invites": invites,
+            "games": items,
+        })
+    finally:
+        conn.close()
+
+
+@app.route('/api/redeem-coupon', methods=['POST'])
+def api_redeem_coupon():
+    data = request.get_json(silent=True) or {}
+    user_id = int(data.get("user_id", 0) or 0)
+    code = (data.get("code") or "").strip().upper()
+    if not user_id or not code:
+        return jsonify({"ok": False, "message": "የኩፖን ኮድ ያስገቡ።"}), 400
+    conn = get_db_conn()
+    try:
+        c = conn.cursor()
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute(
+            "SELECT amount, wallet_type, max_uses, used_count, active FROM coupons WHERE code=?",
+            (code,),
+        ).fetchone()
+        if not row or not row[4] or int(row[3]) >= int(row[2]):
+            conn.rollback()
+            return jsonify({"ok": False, "message": "ኩፖኑ ትክክል አይደለም ወይም ተጠናቋል።"})
+        if c.execute("SELECT 1 FROM coupon_redemptions WHERE code=? AND user_id=?", (code, user_id)).fetchone():
+            conn.rollback()
+            return jsonify({"ok": False, "message": "ይህን ኩፖን ቀድሞ ተጠቅመዋል።"})
+        amount = float(row[0] or 0)
+        wallet_type = row[1] or "play"
+        c.execute("INSERT OR IGNORE INTO users (user_id, name, balance, play_wallet, main_wallet) VALUES (?, '', 0.0, 0.0, 0.0)", (user_id,))
+        if wallet_type == "main":
+            c.execute("UPDATE users SET main_wallet = main_wallet + ? WHERE user_id=?", (amount, user_id))
+        else:
+            c.execute("UPDATE users SET play_wallet = play_wallet + ?, balance = play_wallet + ? WHERE user_id=?", (amount, amount, user_id))
+        c.execute("UPDATE coupons SET used_count = used_count + 1 WHERE code=?", (code,))
+        c.execute("INSERT INTO coupon_redemptions (code, user_id, amount) VALUES (?, ?, ?)", (code, user_id, amount))
+        conn.commit()
+        return jsonify({"ok": True, "message": f"✅ {amount:.0f} ETB ኩፖን ተቀብለዋል!"})
+    finally:
+        conn.close()
+
+@app.route('/api/leave', methods=['POST'])
+def api_leave():
+    data = request.get_json(silent=True) or {}
+    user_id = int(data.get("user_id", 0) or 0)
+    if not user_id:
+        return jsonify({"ok": False, "message": "የተጠቃሚ መታወቂያ አልተገኘም።"}), 400
+    with room_lock:
+        if room["status"] == "playing":
+            return jsonify({"ok": True, "kept_in_game": True, "message": "ወደ ሎቢ ተመልሰዋል። ጨዋታው እስኪያልቅ ካርቴላዎ በጨዋታው ይቆያል።"})
+        player = room["players"].pop(user_id, None)
+        if not player:
+            return jsonify({"ok": True, "message": "ወደ ሎቢ ተመልሰዋል።"})
+        cards = list(player.get("card_nums", []))
+        for c_num in cards:
+            if room["taken_cards"].get(c_num) == user_id:
+                room["taken_cards"].pop(c_num, None)
+        if room["status"] in ("waiting", "countdown") and cards:
+            refund = round(ENTRY_FEE * len(cards), 2)
+            room["pot"] = max(0.0, round(room["pot"] - refund, 2))
+            update_balance(user_id, refund)
+        if not room["players"] and room["status"] == "countdown":
+            room["status"] = "waiting"
+            room["countdown_end"] = None
+            room["pot"] = 0.0
+    return jsonify({"ok": True, "message": "ከጨዋታው ወጥተዋል።"})
+
 @app.route('/api/unpick', methods=['POST'])
 def api_unpick():
     data = request.get_json(force=True)
@@ -1114,6 +1308,27 @@ def send_promo(message):
         bot.send_photo(message.chat.id, PROMO_IMAGE, caption=promo_text(), reply_markup=play_inline_markup())
     else:
         bot.send_message(message.chat.id, promo_text(), reply_markup=play_inline_markup())
+
+
+@bot.message_handler(commands=['coupon'])
+def admin_coupon_cmd(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    try:
+        parts = message.text.split()
+        code = parts[1].strip().upper()
+        amount = float(parts[2])
+        max_uses = int(parts[3]) if len(parts) > 3 else 50
+        conn = get_db_conn()
+        conn.execute(
+            "INSERT OR REPLACE INTO coupons (code, amount, wallet_type, max_uses, used_count, active) VALUES (?, ?, 'play', ?, 0, 1)",
+            (code, amount, max_uses),
+        )
+        conn.commit()
+        conn.close()
+        bot.reply_to(message, f"✅ ኩፖን `{code}` ({amount:.0f} ETB, {max_uses} uses) ተፈጥሯል።", parse_mode="Markdown")
+    except Exception:
+        bot.reply_to(message, "❌ አጠቃቀም፦ `/coupon CODE AMOUNT MAX_USES`", parse_mode="Markdown")
 
 
 @bot.message_handler(commands=['add'])

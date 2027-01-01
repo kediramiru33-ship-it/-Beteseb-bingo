@@ -398,7 +398,7 @@
   <div id="pickToolbar" style="display:none;">
     <div class="pick-toolbar">
       <button type="button" onclick="backToLobby()">← Back</button>
-      <button type="button" onclick="fetchState()">⟳ Refresh</button>
+      <button type="button" id="lobbyRefreshBtn" onclick="manualRefresh(this)">⟳ Refresh</button>
     </div>
     <div class="pick-stats">
       <div class="pick-stat"><small>MAIN WALLET</small><strong id="mainWalletValue">0</strong></div>
@@ -444,7 +444,7 @@
     </div>
     <div class="live-bottom-actions">
       <button id="leaveGameBtn" onclick="backToLobby()">LEAVE</button>
-      <button onclick="fetchState()">REFRESH</button>
+      <button type="button" id="liveRefreshBtn" onclick="manualRefresh(this)">REFRESH</button>
       <button onclick="toggleAuto()" class="automatic-bottom" id="automaticBottomBtn" style="margin:0;padding:14px 3px;">AUTOMATIC</button>
     </div>
     <div style="text-align:center;color:#86efac;font-weight:800;padding:10px;">🏆 BINGO ሲሞላ ቦቱ በራሱ ያሸንፋል!</div>
@@ -503,12 +503,20 @@
       render();
     }
 
-    function backToLobby() {
-      stopVoicePlayback();
-      showLobby = true;
-      document.body.classList.remove("play-mode");
-      render();
-    }
+function backToLobby() {
+  const uid = (typeof getUserId === "function") ? getUserId() : (window.tgUserId || 0);
+  if (uid) {
+    fetch("/api/leave", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: uid })
+    }).catch(() => {});
+  }
+  if (typeof lastSpokenCount !== "undefined") lastSpokenCount = 0;
+  if (typeof stopAudio === "function") stopAudio();
+  if (typeof showScreen === "function") showScreen("lobbyScreen");
+  if (typeof fetchState === "function") fetchState().catch(() => {});
+}
 
     function navTo(tab) {
       activeNav = tab;
@@ -541,7 +549,26 @@
 
     function closeInfo() { document.getElementById("infoModal").classList.remove("open"); }
 
-    async function fetchState() {
+    
+async function manualRefresh(btn) {
+  if (btn) {
+    btn.disabled = true;
+    btn.style.opacity = "0.7";
+  }
+  try {
+    await fetchState();
+    if (typeof showToast === "function") showToast("🔄 ታድሷል");
+  } catch (e) {
+    if (typeof showToast === "function") showToast("⚠️ ማደስ አልተቻለም");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.style.opacity = "1";
+    }
+  }
+}
+
+async function fetchState() {
       if (isFetching) return;
       isFetching = true;
       try {
@@ -1227,5 +1254,350 @@
     fetchState();
     setInterval(fetchState, 1200);
   </script>
+
+<style id="betesebUiStyle">
+  body.bb-themed {
+    background: linear-gradient(180deg, #2d1b69 0%, #15122b 34%, #0f1021 100%) !important;
+    padding-bottom: 78px !important;
+  }
+  .bb-bottom-nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 950;
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    background: rgba(18, 19, 38, 0.96);
+    border-top: 1px solid rgba(255,255,255,0.09);
+    backdrop-filter: blur(12px);
+    padding: 6px 4px 10px;
+  }
+  .bb-nav-btn {
+    background: transparent; border: none; color: #9aa3be;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    font-size: 11px; font-weight: 600; cursor: pointer; padding: 4px 2px; border-radius: 10px;
+  }
+  .bb-nav-btn.active { color: #5aa5ff; background: rgba(90,165,255,0.12); }
+  .bb-panel {
+    display: none; max-width: 540px; margin: 12px auto 84px; padding: 0 12px; color: #eef2ff;
+  }
+  .bb-panel.active { display: block; }
+  .bb-card {
+    background: rgba(24, 28, 49, 0.92); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px; padding: 16px; margin-bottom: 12px;
+  }
+  .bb-hero-grad {
+    background: linear-gradient(135deg, #6d28d9 0%, #3730a3 100%);
+    border-radius: 18px; padding: 18px; margin-bottom: 12px;
+  }
+  .bb-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: rgba(12,15,29,0.7); padding: 5px; border-radius: 12px; margin: 12px 0; }
+  .bb-seg button { border: none; border-radius: 9px; padding: 9px; font-weight: 700; cursor: pointer; background: transparent; color: #a7b1cb; }
+  .bb-seg button.active { background: #475569; color: #fff; }
+  .bb-row-between { display: flex; justify-content: space-between; align-items: center; }
+  .bb-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .bb-stat-box { background: rgba(16,20,38,0.85); border: 1px solid rgba(255,255,255,0.07); border-radius: 14px; padding: 14px; }
+  .bb-promo-backdrop {
+    position: fixed; inset: 0; z-index: 1200; background: rgba(6,8,18,0.82);
+    display: none; align-items: center; justify-content: center; padding: 14px;
+  }
+  .bb-promo-backdrop.open { display: flex; }
+  .bb-promo-modal {
+    width: 100%; max-width: 430px; background: #171429; border-radius: 22px; overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.12); color: #fff;
+  }
+  .bb-promo-top {
+    background: linear-gradient(135deg, #f59e0b 0%, #ea580c 60%, #e11d48 100%);
+    padding: 20px 18px; text-align: center; position: relative;
+  }
+  .bb-promo-close {
+    position: absolute; top: 12px; right: 12px; width: 32px; height: 32px;
+    border-radius: 50%; border: none; background: rgba(0,0,0,0.35); color: #fff; font-size: 16px; cursor: pointer;
+  }
+  .bb-medals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; text-align: center; }
+  .bb-medal { background: rgba(34,29,58,0.95); border-radius: 12px; padding: 10px 6px; border: 1px solid rgba(255,255,255,0.07); }
+  .bb-play-cta {
+    width: 100%; border: none; border-radius: 14px; padding: 13px; font-size: 16px; font-weight: 800;
+    background: linear-gradient(90deg, #facc15, #f59e0b); color: #171429; cursor: pointer; margin-top: 10px;
+  }
+  .bb-pill-ok { background: rgba(16,185,129,0.18); color: #34d399; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .bb-coupon-row { display: flex; gap: 8px; margin-top: 10px; }
+  .bb-coupon-row input { flex: 1; background: #0f1324; border: 1px solid rgba(255,255,255,0.14); border-radius: 10px; padding: 10px 12px; color: #fff; }
+  .bb-coupon-row button { background: #b45309; color: #fff; border: none; border-radius: 10px; padding: 0 16px; font-weight: 700; cursor: pointer; }
+</style>
+
+<div class="bb-promo-backdrop" id="bbPromoModal">
+  <div class="bb-promo-modal">
+    <div class="bb-promo-top">
+      <button class="bb-promo-close" onclick="closeBbPromo()">✕</button>
+      <div style="font-size:28px;">🎁</div>
+      <div style="font-size:12px;opacity:.92;margin-top:4px;">የዛሬ ቢንጎ ስጦታዎች</div>
+      <div style="font-size:22px;font-weight:900;margin-top:2px;">የገና ሲሳይ ውድድር</div>
+    </div>
+    <div style="padding:14px;">
+      <div style="text-align:center;font-size:13px;font-weight:700;color:#fde68a;">🏆 የመጀመሪያ 20 ተጫዋቾች ያሸንፋሉ ✨</div>
+      <div class="bb-medals">
+        <div class="bb-medal">🥇<div style="font-size:11px;color:#cbd5e1;">1ኛ</div><div style="font-weight:800;">10,000</div><div style="font-size:10px;color:#94a3b8;">ETB</div></div>
+        <div class="bb-medal">🥈<div style="font-size:11px;color:#cbd5e1;">2ኛ</div><div style="font-weight:800;">8,000</div><div style="font-size:10px;color:#94a3b8;">ETB</div></div>
+        <div class="bb-medal">🥉<div style="font-size:11px;color:#cbd5e1;">3ኛ</div><div style="font-weight:800;">6,000</div><div style="font-size:10px;color:#94a3b8;">ETB</div></div>
+      </div>
+      <div class="bb-grid-2" style="font-size:12px;margin-bottom:8px;">
+        <div class="bb-stat-box" style="padding:9px;">4ኛ &nbsp; <b style="color:#fbbf24;">4,000 ETB</b></div>
+        <div class="bb-stat-box" style="padding:9px;">5ኛ &nbsp; <b style="color:#fbbf24;">3,000 ETB</b></div>
+        <div class="bb-stat-box" style="padding:9px;">6–9ኛ &nbsp; <b style="color:#fbbf24;">2,000 ETB</b></div>
+        <div class="bb-stat-box" style="padding:9px;">10–20ኛ &nbsp; <b style="color:#fbbf24;">1,000 ETB</b></div>
+      </div>
+      <div style="text-align:center;font-size:12px;color:#cbd5e1;margin-bottom:8px;">Total prize pool: <b style="color:#fbbf24;">50,000 ETB</b></div>
+      <button class="bb-play-cta" onclick="closeBbPromo()">Let's Play 🎉</button>
+    </div>
+  </div>
+</div>
+
+<section class="bb-panel" id="bbScoresPanel">
+  <div class="bb-hero-grad">
+    <div style="font-size:22px;font-weight:800;">Leaderboard & Prizes</div>
+    <div style="font-size:13px;opacity:.88;margin-top:4px;">የዛሬ ቢንጎ ሽልማትና ደረጃ</div>
+  </div>
+  <div class="bb-card">
+    <div class="bb-row-between" style="margin-bottom:10px;"><b>Top Winners</b><button onclick="openBbPromo()" style="background:#f59e0b;color:#171429;border:none;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer;">🎁 Promo</button></div>
+    <div id="bbScoresList" style="font-size:13px;color:#cbd5e1;">Loading...</div>
+  </div>
+</section>
+
+<section class="bb-panel" id="bbHistoryPanel">
+  <div class="bb-hero-grad">
+    <div style="font-size:22px;font-weight:800;">Game History</div>
+    <div class="bb-card" style="margin:12px 0 0;background:rgba(15,19,38,0.65);">
+      <div style="font-size:12px;color:#cbd5e1;">Total Games</div>
+      <div id="bbTotalGames" style="font-size:28px;font-weight:900;">0</div>
+    </div>
+  </div>
+  <div class="bb-card">
+    <div style="font-weight:700;margin-bottom:10px;">Recent Games</div>
+    <div id="bbHistoryList" style="font-size:13px;color:#cbd5e1;">No games recorded yet.</div>
+  </div>
+</section>
+
+<section class="bb-panel" id="bbWalletPanel">
+  <div class="bb-hero-grad">
+    <div class="bb-row-between"><div style="font-size:22px;font-weight:800;">Wallet</div><button onclick="refreshBbWallet()" style="background:rgba(255,255,255,0.16);color:#fff;border:none;border-radius:999px;padding:6px 12px;cursor:pointer;">↻</button></div>
+    <div class="bb-card" style="margin:12px 0 0;background:rgba(15,19,38,0.72);">
+      <div class="bb-row-between">
+        <span id="bbWalletUser">👤 Player</span>
+        <span class="bb-pill-ok">✓ Verified</span>
+      </div>
+      <div class="bb-seg">
+        <button id="bbSegBalanceBtn" class="active" onclick="switchBbWalletTab('balance')">Balance</button>
+        <button id="bbSegHistoryBtn" onclick="switchBbWalletTab('history')">History</button>
+      </div>
+    </div>
+  </div>
+  <div id="bbWalletBalanceTab">
+    <div class="bb-card bb-row-between"><span>Main Wallet</span><b id="bbMainWallet" style="font-size:20px;">0.00</b></div>
+    <div class="bb-card bb-row-between"><span>🪙 Play Wallet</span><b id="bbPlayWallet" style="font-size:20px;color:#34d399;">0.00</b></div>
+    <div class="bb-card">
+      <div style="font-weight:700;">🎟 Redeem Coupon</div>
+      <div class="bb-coupon-row">
+        <input id="bbCouponInput" placeholder="Enter coupon code" />
+        <button onclick="redeemBbCoupon()">Redeem</button>
+      </div>
+      <div id="bbCouponMsg" style="font-size:12px;margin-top:8px;color:#fbbf24;"></div>
+    </div>
+  </div>
+  <div id="bbWalletHistoryTab" style="display:none;">
+    <div class="bb-card">
+      <div style="font-weight:700;margin-bottom:8px;">Recent Transactions</div>
+      <div id="bbTxList" style="font-size:13px;color:#cbd5e1;">No transactions yet.</div>
+    </div>
+    <div class="bb-card">
+      <div style="font-weight:700;margin-bottom:8px;">🎁 Coupon Redemptions</div>
+      <div id="bbCouponList" style="font-size:13px;color:#cbd5e1;">You have not redeemed any coupons yet.</div>
+    </div>
+  </div>
+</section>
+
+<section class="bb-panel" id="bbProfilePanel">
+  <div class="bb-hero-grad" style="text-align:center;">
+    <div style="width:68px;height:68px;border-radius:50%;background:rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800;margin:0 auto 10px;" id="bbAvatar">B</div>
+    <div id="bbProfileName" style="font-size:20px;font-weight:800;">Player</div>
+  </div>
+  <div class="bb-grid-2">
+    <div class="bb-stat-box"><div style="font-size:12px;color:#94a3b8;">Main Wallet</div><div id="bbProfMain" style="font-size:22px;font-weight:800;">0</div></div>
+    <div class="bb-stat-box"><div style="font-size:12px;color:#94a3b8;">Play Wallet</div><div id="bbProfPlay" style="font-size:22px;font-weight:800;color:#34d399;">0</div></div>
+    <div class="bb-stat-box"><div style="font-size:12px;color:#94a3b8;">Games Won</div><div id="bbProfWon" style="font-size:22px;font-weight:800;">0</div></div>
+    <div class="bb-stat-box"><div style="font-size:12px;color:#94a3b8;">Total Invite</div><div id="bbProfInvite" style="font-size:22px;font-weight:800;">0</div></div>
+  </div>
+  <div class="bb-stat-box" style="margin-top:10px;"><div style="font-size:12px;color:#94a3b8;">Total Earning</div><div id="bbProfEarn" style="font-size:22px;font-weight:800;">0</div></div>
+  <div class="bb-card" style="margin-top:12px;">
+    <div style="font-weight:700;margin-bottom:10px;">Settings</div>
+    <div class="bb-row-between">
+      <span>🔊 Sound</span>
+      <input type="checkbox" id="bbSoundToggle" checked onchange="toggleBbSound(this.checked)" style="width:20px;height:20px;" />
+    </div>
+  </div>
+</section>
+
+<nav class="bb-bottom-nav" id="bbBottomNav">
+  <button class="bb-nav-btn active" data-tab="game" onclick="switchBbTab('game')"><span>🎮</span><span>Game</span></button>
+  <button class="bb-nav-btn" data-tab="scores" onclick="switchBbTab('scores')"><span>🏆</span><span>Scores</span></button>
+  <button class="bb-nav-btn" data-tab="history" onclick="switchBbTab('history')"><span>🕒</span><span>History</span></button>
+  <button class="bb-nav-btn" data-tab="wallet" onclick="switchBbTab('wallet')"><span>👛</span><span>Wallet</span></button>
+  <button class="bb-nav-btn" data-tab="profile" onclick="switchBbTab('profile')"><span>👤</span><span>Profile</span></button>
+</nav>
+
+<script>
+(function() {
+  document.body.classList.add("bb-themed");
+  if (!sessionStorage.getItem("bb_promo_seen")) {
+    sessionStorage.setItem("bb_promo_seen", "1");
+    setTimeout(() => { const m = document.getElementById("bbPromoModal"); if (m) m.classList.add("open"); }, 450);
+  }
+  window.openBbPromo = function() { document.getElementById("bbPromoModal")?.classList.add("open"); };
+  window.closeBbPromo = function() { document.getElementById("bbPromoModal")?.classList.remove("open"); };
+
+  function bbUserId() {
+    try {
+      const tg = window.Telegram && window.Telegram.WebApp;
+      if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) return tg.initDataUnsafe.user.id;
+    } catch (e) {}
+    return Number(localStorage.getItem("zare_uid") || 0) || 0;
+  }
+  function bbUserName() {
+    try {
+      const tg = window.Telegram && window.Telegram.WebApp;
+      const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+      if (u) return [u.first_name, u.last_name].filter(Boolean).join(" ") || "Player";
+    } catch (e) {}
+    return "Player";
+  }
+
+  window.switchBbTab = function(tab) {
+    document.querySelectorAll(".bb-nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+    ["bbScoresPanel", "bbHistoryPanel", "bbWalletPanel", "bbProfilePanel"].forEach(id => {
+      document.getElementById(id)?.classList.remove("active");
+    });
+    const mainApp = document.querySelector(".app, .container, main") || document.getElementById("lobbyScreen")?.parentElement;
+    if (tab === "game") {
+      if (mainApp) mainApp.style.display = "";
+      return;
+    }
+    if (mainApp) mainApp.style.display = "none";
+    if (tab === "scores") {
+      document.getElementById("bbScoresPanel")?.classList.add("active");
+      loadBbScores();
+    } else if (tab === "history") {
+      document.getElementById("bbHistoryPanel")?.classList.add("active");
+      loadBbGameHistory();
+    } else if (tab === "wallet") {
+      document.getElementById("bbWalletPanel")?.classList.add("active");
+      refreshBbWallet();
+    } else if (tab === "profile") {
+      document.getElementById("bbProfilePanel")?.classList.add("active");
+      loadBbProfile();
+    }
+  };
+
+  window.switchBbWalletTab = function(sub) {
+    document.getElementById("bbSegBalanceBtn")?.classList.toggle("active", sub === "balance");
+    document.getElementById("bbSegHistoryBtn")?.classList.toggle("active", sub === "history");
+    document.getElementById("bbWalletBalanceTab").style.display = sub === "balance" ? "" : "none";
+    document.getElementById("bbWalletHistoryTab").style.display = sub === "history" ? "" : "none";
+  };
+
+  window.refreshBbWallet = async function() {
+    const uid = bbUserId();
+    const name = bbUserName();
+    document.getElementById("bbWalletUser").textContent = "👤 " + name + (uid ? " (" + uid + ")" : "");
+    try {
+      const s = await (await fetch(`/api/state?user_id=${uid}&name=${encodeURIComponent(name)}`)).json();
+      document.getElementById("bbMainWallet").textContent = Number(s.main_wallet || 0).toFixed(2);
+      document.getElementById("bbPlayWallet").textContent = Number(s.play_wallet || 0).toFixed(2);
+    } catch (e) {}
+    try {
+      const h = await (await fetch(`/api/wallet-history?user_id=${uid}`)).json();
+      const txEl = document.getElementById("bbTxList");
+      if (h.transactions && h.transactions.length) {
+        txEl.innerHTML = h.transactions.map(t => `<div class="bb-row-between" style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.06);"><div><b>${t.type}</b><div style="font-size:11px;color:#94a3b8;">${t.date}</div></div><div style="text-align:right;"><b>${Number(t.amount).toFixed(0)}</b><div style="font-size:11px;color:#34d399;">${t.status}</div></div></div>`).join("");
+      } else {
+        txEl.textContent = "No transactions yet.";
+      }
+      const cpEl = document.getElementById("bbCouponList");
+      if (h.redemptions && h.redemptions.length) {
+        cpEl.innerHTML = h.redemptions.map(r => `<div class="bb-row-between" style="padding:6px 0;"><span>${r.code}</span><b>+${Number(r.amount).toFixed(0)} ETB</b></div>`).join("");
+      } else {
+        cpEl.textContent = "You have not redeemed any coupons yet.";
+      }
+    } catch (e) {}
+  };
+
+  window.redeemBbCoupon = async function() {
+    const uid = bbUserId();
+    const code = (document.getElementById("bbCouponInput")?.value || "").trim();
+    const msgEl = document.getElementById("bbCouponMsg");
+    if (!uid) { msgEl.textContent = "Telegram user ID አልተገኘም።"; return; }
+    const res = await fetch("/api/redeem-coupon", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: uid, code })
+    });
+    const data = await res.json();
+    msgEl.textContent = data.message || "";
+    if (data.ok) { document.getElementById("bbCouponInput").value = ""; refreshBbWallet(); }
+  };
+
+  window.loadBbGameHistory = async function() {
+    const uid = bbUserId();
+    try {
+      const h = await (await fetch(`/api/game-history?user_id=${uid}`)).json();
+      document.getElementById("bbTotalGames").textContent = h.total_games || 0;
+      const el = document.getElementById("bbHistoryList");
+      if (h.games && h.games.length) {
+        el.innerHTML = h.games.map(g => `<div style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,0.06);"><div class="bb-row-between"><b>Game ${g.code}</b><span style="color:${g.result==="Won"?"#34d399":"#f87171"};font-weight:700;">${g.result}</span></div><div style="font-size:11px;color:#94a3b8;">${g.date}</div><div class="bb-row-between" style="font-size:12px;margin-top:6px;"><span>Stake: ${g.stake}</span><span>Cards: ${g.cards}</span><span>Prize: ${g.prize}</span></div></div>`).join("");
+      } else {
+        el.textContent = "No games recorded yet.";
+      }
+    } catch (e) {}
+  };
+
+  window.loadBbProfile = async function() {
+    const uid = bbUserId();
+    const name = bbUserName();
+    document.getElementById("bbProfileName").textContent = name;
+    document.getElementById("bbAvatar").textContent = (name[0] || "B").toUpperCase();
+    try {
+      const s = await (await fetch(`/api/state?user_id=${uid}&name=${encodeURIComponent(name)}`)).json();
+      document.getElementById("bbProfMain").textContent = Math.round(Number(s.main_wallet || 0));
+      document.getElementById("bbProfPlay").textContent = Math.round(Number(s.play_wallet || 0));
+    } catch (e) {}
+    try {
+      const h = await (await fetch(`/api/game-history?user_id=${uid}`)).json();
+      document.getElementById("bbProfWon").textContent = h.games_won || 0;
+      document.getElementById("bbProfInvite").textContent = h.total_invites || 0;
+      document.getElementById("bbProfEarn").textContent = Math.round(Number(h.total_earning || 0));
+    } catch (e) {}
+  };
+
+  window.loadBbScores = async function() {
+    const uid = bbUserId();
+    const el = document.getElementById("bbScoresList");
+    try {
+      const h = await (await fetch(`/api/game-history?user_id=${uid}`)).json();
+      el.innerHTML = `<div class="bb-row-between" style="padding:8px 0;"><span>Total Games Played</span><b>${h.total_games || 0}</b></div><div class="bb-row-between" style="padding:8px 0;"><span>Your Wins</span><b>${h.games_won || 0}</b></div><div class="bb-row-between" style="padding:8px 0;"><span>Your Total Earnings</span><b>${Math.round(Number(h.total_earning || 0))} ETB</b></div>`;
+    } catch (e) { el.textContent = "Unavailable"; }
+  };
+
+  window.toggleBbSound = function(enabled) {
+    localStorage.setItem("bb_sound_enabled", enabled ? "1" : "0");
+    if (!enabled && typeof stopVoicePlayback === "function") stopVoicePlayback();
+  };
+})();
+</script>
+
+
+<script>
+(function() {
+  document.querySelectorAll("button, div, span").forEach(el => {
+    if (el.children.length === 0 && /play\s*20|ባለ\s*20|ባለሃያ/i.test(el.textContent || "")) {
+      el.textContent = (el.textContent || "").replace(/play\s*20/gi, "Play 10").replace(/ባለ\s*20/g, "ባለ 10").replace(/ባለሃያ/g, "ባለ 10");
+    }
+  });
+})();
+</script>
+
 </body>
 </html>
