@@ -454,7 +454,7 @@ def finish_round(winner_id):
     winning_card = None
     winning_line_nums = None
     for n in winner["card_nums"]:
-        line_nums = get_winning_line(ALL_CARDS[n], called_list, require_last=True)
+        line_nums = get_winning_line(ALL_CARDS[n], called_list, require_last=False)
         if line_nums is not None:
             winning_card = n
             winning_line_nums = line_nums
@@ -564,19 +564,12 @@ def auto_draw_numbers():
                     if player.get("auto_mark_enabled", True) and drawn not in marked_list:
                         marked_list.append(drawn)
                     player["marked"] = marked_list
-                pending_win_at = room.get("pending_win_at")
-                if room.get("pending_winner_id") is not None and pending_win_at and time.time() >= pending_win_at:
-                    pw_id = room.pop("pending_winner_id", None)
-                    room["pending_win_at"] = None
-                    if pw_id is not None and finish_round(pw_id):
-                        round_ended = True
-                elif room.get("pending_winner_id") is None:
-                    for winner_id in list(room["players"].keys()):
-                        card_nums = room["players"][winner_id].get("card_nums", [])
-                        if any(check_winner(ALL_CARDS[n], room["called"], require_last=True) for n in card_nums):
-                            room["pending_winner_id"] = winner_id
-                            room["pending_win_at"] = time.time() + 2.2
-                            break
+                for winner_id in list(room["players"].keys()):
+                    card_nums = room["players"][winner_id].get("card_nums", [])
+                    if any(check_winner(ALL_CARDS[n], room["called"], require_last=False) for n in card_nums):
+                        if finish_round(winner_id):
+                            round_ended = True
+                        break
         if round_ended:
             break
         time.sleep(0.5 if drawn is None else 4)
@@ -1707,4 +1700,9 @@ setup_bot_commands()
 threading.Thread(target=run_web, daemon=True).start()
 
 print("ዛሬ ቢንጎ (Zare Bingo) Mini App + Menu/Deposit/Withdraw Bot ስራ ጀምሯል...")
-bot.infinity_polling(skip_pending=True)
+while True:
+    try:
+        bot.infinity_polling(skip_pending=True, timeout=20, long_polling_timeout=20)
+    except Exception as _poll_err:
+        print(f"Polling error: {_poll_err}")
+        time.sleep(5)
