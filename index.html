@@ -314,7 +314,7 @@
 
     #pickPanel, #gamePanel { display:none; }
     @media(max-height:700px) { .welcome { margin:48px 0 42px; } .stake-card { padding:36px 24px 42px; } .gold-line { margin:24px auto 34px; } .wallet-title { margin-top:38px; } }
-    .win-modal { position:fixed; inset:0; z-index:1300; background:rgba(5,7,20,.82); backdrop-filter:blur(6px); display:none; align-items:center; justify-content:center; padding:16px; overflow-y:auto; }
+    .win-modal { position:fixed; inset:0; z-index:60; background:rgba(5,7,20,.82); backdrop-filter:blur(6px); display:none; align-items:center; justify-content:center; padding:16px; overflow-y:auto; }
     .win-modal.open { display:flex; }
     .win-card { width:100%; max-width:390px; background:linear-gradient(180deg,#231d3d 0%,#141328 100%); border:1px solid rgba(255,255,255,.14); border-radius:28px; padding:22px 18px 20px; box-shadow:0 24px 60px rgba(0,0,0,.55); color:#fff; }
     .win-crown { text-align:center; font-size:34px; line-height:1; margin-bottom:6px; }
@@ -338,6 +338,8 @@
     .win-cell.free { background:#08bd8c; color:#fff; }
     .win-cell.hit { background:#08bd8c; color:#fff; box-shadow:0 0 0 2px rgba(8,189,140,.35); }
     .win-cell.called-only { background:#f28a19; color:#fff; }
+    .win-cell.win-line { background:#16a34a !important; color:#fff !important; border:2px solid #4ade80 !important; box-shadow:0 0 7px rgba(34,197,94,.65); }
+    .win-cell.final-number-hold { background:#f59e0b !important; color:#111827 !important; border:2px solid #fde047 !important; box-shadow:0 0 10px rgba(250,204,21,.8); }
     .win-active-banner { display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:10px; padding:7px 12px; border-radius:999px; background:rgba(250,204,21,.16); border:1px solid rgba(250,204,21,.55); color:#fde047; font-size:12px; font-weight:900; letter-spacing:.6px; }
     .win-footer { margin-top:16px; text-align:center; }
     .win-countdown-text { font-size:12px; font-weight:800; letter-spacing:1.4px; color:#cbd5e1; margin-bottom:8px; }
@@ -384,7 +386,7 @@
     </div>
   </section>
 
-  <div class="bottom-nav" id="bottomNav" style="display:none !important;">
+  <div class="bottom-nav" id="bottomNav">
     <button class="nav-btn active" onclick="navTo('GAME')"><span class="nav-icon">🎮</span><span>GAME</span></button>
     <button class="nav-btn" onclick="navTo('SCORES')"><span class="nav-icon">🏆</span><span>SCORES</span></button>
     <button class="nav-btn" onclick="navTo('HISTORY')"><span class="nav-icon">🕒</span><span>HISTORY</span></button>
@@ -473,18 +475,11 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    // Telegram's SDK can occasionally load late or be blocked by an in-app browser.
-    // Keep the page from crashing before the UI is rendered.
-    const tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : {
-      initDataUnsafe: {}, ready: function(){}, expand: function(){},
-      MainButton: { hide: function(){}, show: function(){}, setText: function(){} },
-      BackButton: { hide: function(){}, show: function(){}, onClick: function(){} }
-    };
-    try { tg.ready(); tg.expand(); } catch (e) { console.warn("Telegram WebApp init:", e); }
+    const tg = window.Telegram.WebApp;
+    tg.ready();
+    tg.expand();
 
-    // Never impersonate the bot owner when the app is opened outside Telegram.
-    const tgUser = (tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user : null;
-    const user = tgUser ? tgUser : { id: 0, first_name: "Player" };
+    const user = (tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user : { id: 7211055290, first_name: "Player" };
     let state = null;
     let voiceEnabled = false;
     let lastSpokenNumber = null;
@@ -792,8 +787,11 @@ async function fetchState() {
         return;
       }
       announceBingoOnce(summary);
-      const totalSecCheck = Math.max(1, Number(summary.total_seconds || 14));
-      const remaining = Math.min(totalSecCheck, Math.max(0, Number(summary.remaining_seconds ?? totalSecCheck)));
+      const remaining = Math.min(10, Math.max(0, Number(summary.remaining_seconds ?? 10)));
+      if (remaining <= 0 && state.status !== "waiting") {
+        modal.classList.remove("open");
+        return;
+      }
 
       const winners = summary.winners;
       document.getElementById("winSub").innerText = `🏆 ${winners.length} ${winners.length === 1 ? "PLAYER" : "PLAYERS"} WON!`;
@@ -807,7 +805,10 @@ async function fetchState() {
       const firstWinner = winners[0];
       const card = firstWinner.card;
       const calledSet = new Set(calledArr);
-      document.getElementById("winViewLabel").innerText = `WINNING CARTEL #${firstWinner.card_num} VIEW`;
+      const holdFinalNumber = Number(summary.line_reveal_remaining ?? 0) > 0;
+      document.getElementById("winViewLabel").innerText = holdFinalNumber
+        ? `FINAL NUMBER CALLED — PLEASE CHECK: ${summary.last_called_number ?? "--"}`
+        : `WINNING CARTEL #${firstWinner.card_num} VIEW`;
 
       const grid = document.getElementById("winGrid");
       grid.innerHTML = "";
@@ -847,7 +848,9 @@ async function fetchState() {
             } else {
               cell.innerText = val;
               if (winCoords.has(`${r},${ci}`)) {
-                cell.classList.add("hit");
+                // Highlight every cell in every completed Bingo line in green,
+                // including the final number during the reveal period.
+                cell.classList.add("hit", "win-line");
               } else if (calledSet.has(Number(val))) {
                 cell.classList.add("called-only");
               }
@@ -860,7 +863,9 @@ async function fetchState() {
       if (activeBanner) {
         if (activeNumInLine !== null) {
           const activeLetter = activeNumInLine <= 15 ? "B" : activeNumInLine <= 30 ? "I" : activeNumInLine <= 45 ? "N" : activeNumInLine <= 60 ? "G" : "O";
-          activeBanner.innerText = `⚡ ACTIVE NUMBER: ${activeLetter}-${activeNumInLine}`;
+          activeBanner.innerText = holdFinalNumber
+            ? `⏳ FINAL NUMBER: ${activeLetter}-${activeNumInLine} — 2 SECOND CHECK`
+            : `⚡ ACTIVE NUMBER: ${activeLetter}-${activeNumInLine} — BINGO!`;
         } else {
           activeBanner.innerText = "⚡ ACTIVE NUMBER: --";
         }
@@ -882,6 +887,8 @@ async function fetchState() {
       document.getElementById("playersCount").innerText = state.players_count;
       document.getElementById("prizePool").innerText = `${state.prize.toFixed(2)} ብር`;
       document.getElementById("calledCount").innerText = `${state.called.length}/75`;
+      const lastBallEl = document.getElementById("lastBall");
+      if (lastBallEl) lastBallEl.innerText = state.last_drawn_label || "--";
       document.getElementById("entryFee").innerText = state.entry_fee;
       document.getElementById("selectedCards").innerText = `የመረጧቸው፦ ${(state.my_card_nums || []).length}/4`;
       document.getElementById("countdownText").innerText = state.status === "countdown" ? `⏳ ጨዋታው በ ${state.countdown_remaining} ሰከንድ ውስጥ ይጀምራል` : "";
@@ -921,7 +928,7 @@ async function fetchState() {
       document.querySelector(".topbar").style.display = "none";
       document.querySelector(".stats").style.display = "none";
       if (showLobby || !summaryActive || window._winnerExpired) { document.getElementById("winnerBox").style.display = "none"; }
-      const _oldNav = document.getElementById("bottomNav"); if (_oldNav) _oldNav.style.display = "none";
+      document.getElementById("bottomNav").style.display = "grid";
       renderWinModal();
       if (showLobby) {
         document.getElementById("pickPanel").style.display = "none";
@@ -1648,18 +1655,6 @@ async function fetchState() {
     border-color: #4ade80 !important;
     font-weight: 900 !important;
   }
-  .win-board-wrap .cell.active-win-num,
-  .win-board-wrap .bingo-cell.active-win-num,
-  .win-board-wrap .card-cell.active-win-num,
-  .player-card .cell.active-win-num {
-    background: #15803d !important;
-    color: #fef08a !important;
-    border: 2.5px solid #facc15 !important;
-    box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.45), 0 0 12px rgba(250, 204, 21, 0.75) !important;
-    transform: scale(1.05);
-    position: relative;
-    z-index: 3;
-  }
 </style>
 <script>
 (function() {
@@ -1678,9 +1673,6 @@ async function fetchState() {
       el.classList.remove("active-win-num");
       if (winLine.size && winLine.has(val)) {
         el.classList.add("win-line");
-      }
-      if (activeNum && val === activeNum) {
-        el.classList.add("win-line", "active-win-num");
       }
     });
   }
@@ -1793,82 +1785,6 @@ async function fetchState() {
     border-radius: 4px !important;
   }
 </style>
-
-
-<script>
-(function() {
-  function highlightWinModalGrid() {
-    const modal = document.getElementById("winModal");
-    if (!modal || !modal.classList.contains("open")) return;
-    const summary = (window.state && window.state.last_round_summary) || window.__lastRoundSummary || null;
-    if (!summary || !summary.winners || !summary.winners.length) return;
-    const w = summary.winners[0];
-    const winLine = new Set((Array.isArray(w.winning_line) ? w.winning_line : []).map(Number));
-    const activeNum = Number(w.active_number ?? summary.last_called_number ?? 0);
-    const grid = document.getElementById("winGrid");
-    if (!grid) return;
-    grid.querySelectorAll(".win-cell").forEach(cell => {
-      const txt = (cell.textContent || "").trim();
-      const val = Number(txt);
-      cell.classList.remove("active-win-num");
-      if (Number.isInteger(val) && winLine.has(val)) {
-        cell.classList.add("hit", "win-line");
-      }
-      if (Number.isInteger(val) && activeNum && val === activeNum) {
-        cell.classList.add("hit", "win-line", "active-win-num");
-        cell.style.background = "#15803d";
-        cell.style.color = "#fef08a";
-        cell.style.border = "2.5px solid #facc15";
-        cell.style.boxShadow = "0 0 0 2px rgba(250,204,21,.45), 0 0 12px rgba(250,204,21,.8)";
-      }
-    });
-  }
-  const obs = new MutationObserver(() => highlightWinModalGrid());
-  obs.observe(document.body, { childList: true, subtree: true, attributes: true });
-})();
-</script>
-
-
-<style id="bbNavFixStyle">
-  #bottomNav { display: none !important; }
-  body.bb-themed,
-  .app,
-  .container,
-  #pickPanel,
-  #gamePanel {
-    padding-bottom: 108px !important;
-  }
-  #winModal.open {
-    display: flex !important;
-    z-index: 1500 !important;
-  }
-</style>
-
-
-<script>
-(function() {
-  let lastAutoOpenedRound = null;
-  function checkForceWinModal() {
-    const st = window.state;
-    const summary = st && st.last_round_summary;
-    if (!summary || !Array.isArray(summary.winners) || !summary.winners.length) return;
-    if (typeof dismissedWinRoundId !== "undefined" && summary.round_id === dismissedWinRoundId) return;
-    if (lastAutoOpenedRound === summary.round_id) return;
-    lastAutoOpenedRound = summary.round_id;
-    if (typeof switchBbTab === "function") {
-      switchBbTab("game");
-    }
-    const modal = document.getElementById("winModal");
-    if (modal) {
-      if (typeof renderWinModal === "function") {
-        try { renderWinModal(); } catch (e) {}
-      }
-      modal.classList.add("open");
-    }
-  }
-  setInterval(checkForceWinModal, 500);
-})();
-</script>
 
 </body>
 </html>
