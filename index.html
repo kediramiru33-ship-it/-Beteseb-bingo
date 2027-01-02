@@ -1275,17 +1275,9 @@ async function fetchState() {
   }
   .bb-nav-btn.active { color: #5aa5ff; background: rgba(90,165,255,0.12); }
   .bb-panel {
-    display: none !important;
-    position: relative;
-    z-index: 600;
-    max-width: 540px;
-    margin: 12px auto 90px;
-    padding: 0 12px;
-    color: #eef2ff;
+    display: none; max-width: 540px; margin: 12px auto 84px; padding: 0 12px; color: #eef2ff;
   }
-  .bb-panel.active {
-    display: block !important;
-  }
+  .bb-panel.active { display: block; }
   .bb-card {
     background: rgba(24, 28, 49, 0.92); border: 1px solid rgba(255,255,255,0.08);
     border-radius: 16px; padding: 16px; margin-bottom: 12px;
@@ -1461,15 +1453,7 @@ async function fetchState() {
   function bbUserId() {
     try {
       const tg = window.Telegram && window.Telegram.WebApp;
-      if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) {
-        const id = Number(tg.initDataUnsafe.user.id);
-        localStorage.setItem("zare_uid", String(id));
-        return id;
-      }
-    } catch (e) {}
-    try {
-      const q = new URLSearchParams(window.location.search).get("user_id");
-      if (q && /^\d+$/.test(q)) return Number(q);
+      if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) return tg.initDataUnsafe.user.id;
     } catch (e) {}
     return Number(localStorage.getItem("zare_uid") || 0) || 0;
   }
@@ -1487,30 +1471,12 @@ async function fetchState() {
     ["bbScoresPanel", "bbHistoryPanel", "bbWalletPanel", "bbProfilePanel"].forEach(id => {
       document.getElementById(id)?.classList.remove("active");
     });
-    const gameTargets = [
-      document.getElementById("lobbyScreen"),
-      document.getElementById("gameScreen"),
-      document.querySelector(".app"),
-      document.querySelector(".container"),
-      document.querySelector("main")
-    ].filter(Boolean);
-    const hideGameViews = (hide) => {
-      gameTargets.forEach(el => {
-        if (el.id === "bbScoresPanel" || el.id === "bbHistoryPanel" || el.id === "bbWalletPanel" || el.id === "bbProfilePanel") return;
-        if (hide) {
-          el.dataset.bbPrevDisplay = el.style.display || "";
-          el.style.display = "none";
-        } else {
-          el.style.display = el.dataset.bbPrevDisplay || "";
-        }
-      });
-    };
+    const mainApp = document.querySelector(".app, .container, main") || document.getElementById("lobbyScreen")?.parentElement;
     if (tab === "game") {
-      hideGameViews(false);
-      if (typeof render === "function") { try { render(); } catch (e) {} }
+      if (mainApp) mainApp.style.display = "";
       return;
     }
-    hideGameViews(true);
+    if (mainApp) mainApp.style.display = "none";
     if (tab === "scores") {
       document.getElementById("bbScoresPanel")?.classList.add("active");
       loadBbScores();
@@ -1632,163 +1598,6 @@ async function fetchState() {
   });
 })();
 </script>
-
-
-<style id="activeNumberInGreenLineStyle">
-  .win-board-wrap .cell.win-line,
-  .win-board-wrap .bingo-cell.win-line,
-  .win-board-wrap .card-cell.win-line,
-  .player-card .cell.win-line {
-    background: #16a34a !important;
-    color: #ffffff !important;
-    border-color: #4ade80 !important;
-    font-weight: 900 !important;
-  }
-  .win-board-wrap .cell.active-win-num,
-  .win-board-wrap .bingo-cell.active-win-num,
-  .win-board-wrap .card-cell.active-win-num,
-  .player-card .cell.active-win-num {
-    background: #15803d !important;
-    color: #fef08a !important;
-    border: 2.5px solid #facc15 !important;
-    box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.45), 0 0 12px rgba(250, 204, 21, 0.75) !important;
-    transform: scale(1.05);
-    position: relative;
-    z-index: 3;
-  }
-</style>
-<script>
-(function() {
-  function syncWinnerActiveNumber() {
-    const wrap = document.querySelector(".win-board-wrap");
-    if (!wrap) return;
-    const summary = window.__lastRoundSummary || null;
-    const winner = summary && Array.isArray(summary.winners) && summary.winners[0];
-    const activeNum = Number((winner && winner.active_number) ?? (summary && summary.last_called_number) ?? 0);
-    const winLine = new Set((winner && Array.isArray(winner.winning_line) ? winner.winning_line : []).map(Number));
-
-    wrap.querySelectorAll(".cell, .bingo-cell, .card-cell, td, button").forEach(el => {
-      const txt = (el.textContent || "").trim();
-      const val = Number(txt);
-      if (!Number.isInteger(val) || val < 1 || val > 75) return;
-      el.classList.remove("active-win-num");
-      if (winLine.size && winLine.has(val)) {
-        el.classList.add("win-line");
-      }
-      if (activeNum && val === activeNum) {
-        el.classList.add("win-line", "active-win-num");
-      }
-    });
-  }
-
-  const origFetch = window.fetch;
-  if (typeof origFetch === "function") {
-    window.fetch = async function(...args) {
-      const res = await origFetch.apply(this, args);
-      const url = String(args[0] || "");
-      if (url.includes("/api/state")) {
-        try {
-          const clone = res.clone();
-          const data = await clone.json();
-          if (data && data.last_round_summary) {
-            window.__lastRoundSummary = data.last_round_summary;
-            setTimeout(syncWinnerActiveNumber, 30);
-          }
-        } catch (e) {}
-      }
-      return res;
-    };
-  }
-  const obs = new MutationObserver(() => syncWinnerActiveNumber());
-  obs.observe(document.body, { childList: true, subtree: true });
-})();
-</script>
-
-
-<script>
-(function() {
-  function letterForNum(n) {
-    if (n <= 15) return "B";
-    if (n <= 30) return "I";
-    if (n <= 45) return "N";
-    if (n <= 60) return "G";
-    return "O";
-  }
-  function updateWinBanner() {
-    const banner = document.getElementById("winActiveBanner");
-    const summary = window.__lastRoundSummary || null;
-    if (!banner || !summary) return;
-    const winner = Array.isArray(summary.winners) && summary.winners[0];
-    const activeNum = Number((winner && winner.active_number) ?? summary.last_called_number ?? 0);
-    if (activeNum >= 1 && activeNum <= 75) {
-      banner.textContent = `⚡ ACTIVE NUMBER: ${letterForNum(activeNum)}-${activeNum}`;
-    }
-  }
-  const obs = new MutationObserver(() => updateWinBanner());
-  obs.observe(document.body, { childList: true, subtree: true });
-})();
-</script>
-
-
-<style id="cartelaLayoutFinalStyle">
-  /* 1. Active gameplay (#bingoBoard): always stacked vertically (1 column) */
-  #bingoBoard,
-  #bingoBoard.player-cards,
-  #gamePanel .player-cards {
-    display: flex !important;
-    flex-direction: column !important;
-    gap: 10px !important;
-    width: 100% !important;
-  }
-
-  /* 2. Pre-game / lobby preview (#selectedCardsPreview): compact 2x2 side-by-side grid */
-  #selectedCardsPreview {
-    display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 6px !important;
-    max-width: 100% !important;
-    width: 100% !important;
-    margin: 10px auto 0 !important;
-    align-items: start !important;
-  }
-  #selectedCardsPreview .preview-title {
-    grid-column: 1 / -1 !important;
-    text-align: center !important;
-    font-size: 11px !important;
-    margin: 0 0 4px !important;
-  }
-  #selectedCardsPreview .player-card,
-  #selectedCardsPreview > div:not(.preview-title) {
-    margin: 0 !important;
-    padding: 5px !important;
-    border-radius: 11px !important;
-    min-width: 0 !important;
-    background: rgba(32, 32, 58, 0.96) !important;
-    border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  }
-  #selectedCardsPreview .cartela-pill-wrap {
-    margin-bottom: 3px !important;
-  }
-  #selectedCardsPreview .cartela-pill {
-    font-size: 9px !important;
-    padding: 2px 7px !important;
-  }
-  #selectedCardsPreview .bingo-header,
-  #selectedCardsPreview .bingo-board {
-    gap: 2px !important;
-  }
-  #selectedCardsPreview .bingo-header div {
-    padding: 2px 0 !important;
-    font-size: 8px !important;
-    border-radius: 4px !important;
-  }
-  #selectedCardsPreview .cell {
-    font-size: 9px !important;
-    min-height: 18px !important;
-    padding: 1px 0 !important;
-    border-radius: 4px !important;
-  }
-</style>
 
 </body>
 </html>
