@@ -451,14 +451,20 @@ def finish_round(winner_id):
         return None
     winner = room["players"][winner_id]
     called_list = list(room.get("called", []))
-    winning_card = next(
-        (n for n in winner["card_nums"] if check_winner(ALL_CARDS[n], called_list, require_last=True)),
-        None,
-    )
+    winning_card = None
+    winning_line_nums = None
+    for n in winner["card_nums"]:
+        line_nums = get_winning_line(ALL_CARDS[n], called_list, require_last=True)
+        if line_nums is not None:
+            winning_card = n
+            winning_line_nums = line_nums
+            break
     if winning_card is None:
         return None
     room["status"] = "waiting"
     room["round_finished"] = True
+    room.pop("pending_winner_id", None)
+    room["pending_win_at"] = None
     room["round_counter"] = int(room.get("round_counter", 0)) + 1
     prize = round(room["pot"] * (1 - HOUSE_CUT), 2)
     house_profit = round(room["pot"] - prize, 2)
@@ -477,6 +483,7 @@ def finish_round(winner_id):
             "prize": prize,
             "card": ALL_CARDS[winning_card],
             "active_number": last_called_num,
+            "winning_line": winning_line_nums or [],
         }],
         "called": list(room["called"]),
         "total_seconds": 10,
@@ -557,10 +564,19 @@ def auto_draw_numbers():
                     if player.get("auto_mark_enabled", True) and drawn not in marked_list:
                         marked_list.append(drawn)
                     player["marked"] = marked_list
-                for winner_id in list(room["players"].keys()):
-                    if finish_round(winner_id):
+                pending_win_at = room.get("pending_win_at")
+                if room.get("pending_winner_id") is not None and pending_win_at and time.time() >= pending_win_at:
+                    pw_id = room.pop("pending_winner_id", None)
+                    room["pending_win_at"] = None
+                    if pw_id is not None and finish_round(pw_id):
                         round_ended = True
-                        break
+                elif room.get("pending_winner_id") is None:
+                    for winner_id in list(room["players"].keys()):
+                        card_nums = room["players"][winner_id].get("card_nums", [])
+                        if any(check_winner(ALL_CARDS[n], room["called"], require_last=True) for n in card_nums):
+                            room["pending_winner_id"] = winner_id
+                            room["pending_win_at"] = time.time() + 2.2
+                            break
         if round_ended:
             break
         time.sleep(0.5 if drawn is None else 4)
