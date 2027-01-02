@@ -656,6 +656,11 @@ def _synth_edge_tts_mp3(phrase, voice_name, out_path):
         loop.close()
 
 
+@app.route('/health')
+def health():
+    return jsonify({"ok": True, "service": "zare-bingo", "webapp_url": WEBAPP_URL})
+
+
 @app.route('/api/tts')
 def api_tts():
     n_raw = request.args.get("n")

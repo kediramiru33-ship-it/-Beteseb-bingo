@@ -503,8 +503,10 @@
       render();
     }
 
+let lastSpokenCount = 0;
+
 function backToLobby() {
-  const uid = (typeof getUserId === "function") ? getUserId() : (window.tgUserId || 0);
+  const uid = (typeof getUserId === "function") ? getUserId() : (window.tgUserId || (user && user.id) || 0);
   if (uid) {
     fetch("/api/leave", {
       method: "POST",
@@ -512,9 +514,10 @@ function backToLobby() {
       body: JSON.stringify({ user_id: uid })
     }).catch(() => {});
   }
-  if (typeof lastSpokenCount !== "undefined") lastSpokenCount = 0;
-  if (typeof stopAudio === "function") stopAudio();
-  if (typeof showScreen === "function") showScreen("lobbyScreen");
+  lastSpokenCount = 0;
+  if (typeof stopVoicePlayback === "function") stopVoicePlayback();
+  showLobby = true;
+  if (typeof render === "function") { try { render(); } catch (_) {} }
   if (typeof fetchState === "function") fetchState().catch(() => {});
 }
 
@@ -768,13 +771,7 @@ async function fetchState() {
       lastAnnouncedBingoRound = summary.round_id;
       stopVoicePlayback();
       if (!voiceEnabled) return;
-      const a = new Audio("/api/tts?text=" + encodeURIComponent("bingo"));
-      a.preload = "auto";
-      currentAudio = a;
-      isPlayingAudio = true;
-      a.onended = () => { if (currentAudio === a) currentAudio = null; isPlayingAudio = false; };
-      a.onerror = () => { if (currentAudio === a) currentAudio = null; isPlayingAudio = false; };
-      a.play().catch(() => { if (currentAudio === a) currentAudio = null; isPlayingAudio = false; });
+      playSpeechWithFallback("/api/tts?text=" + encodeURIComponent("bingo"), "BINGO");
     }
 
     function renderWinModal() {
@@ -1138,17 +1135,31 @@ async function fetchState() {
         isPlayingAudio = false;
       };
 
+      let retried = false;
       const tryBrowserSpeech = () => {
-        try {
-          if (window.speechSynthesis && fallbackText) {
-            const utter = new SpeechSynthesisUtterance(fallbackText);
-            utter.lang = "am-ET";
-            utter.onend = done;
-            utter.onerror = () => { playChime(); done(); };
-            speechSynthesis.speak(utter);
-            return;
-          }
-        } catch (_) {}
+        if (!retried) {
+          retried = true;
+          const retryAudio = new Audio(url + (url.includes("?") ? "&" : "?") + "_r=" + Date.now());
+          retryAudio.preload = "auto";
+          currentAudio = retryAudio;
+          retryAudio.onended = done;
+          retryAudio.onerror = () => {
+            try {
+              if (window.speechSynthesis && fallbackText) {
+                const utter = new SpeechSynthesisUtterance(fallbackText);
+                utter.lang = "am-ET";
+                utter.onend = done;
+                utter.onerror = () => { playChime(); done(); };
+                speechSynthesis.speak(utter);
+                return;
+              }
+            } catch (_) {}
+            playChime();
+            done();
+          };
+          retryAudio.play().catch(retryAudio.onerror);
+          return;
+        }
         playChime();
         done();
       };
@@ -1617,6 +1628,14 @@ async function fetchState() {
 
   window.toggleBbSound = function(enabled) {
     localStorage.setItem("bb_sound_enabled", enabled ? "1" : "0");
+    try {
+      voiceEnabled = !!enabled;
+      const btn = document.getElementById("voiceToggleBtn");
+      if (btn) {
+        btn.innerText = voiceEnabled ? "🔊" : "🔇";
+        btn.style.background = voiceEnabled ? "#16a34a" : "#64748b";
+      }
+    } catch (_) {}
     if (!enabled && typeof stopVoicePlayback === "function") stopVoicePlayback();
   };
 })();
