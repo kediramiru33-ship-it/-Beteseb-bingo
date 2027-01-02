@@ -1126,47 +1126,41 @@ async function fetchState() {
       if (!voiceEnabled) return;
       stopVoicePlayback();
       isPlayingAudio = true;
-      const audio = new Audio(url);
-      currentAudio = audio;
-      audio.preload = "auto";
 
       const done = () => {
-        if (currentAudio === audio) currentAudio = null;
+        currentAudio = null;
         isPlayingAudio = false;
       };
 
-      let retried = false;
-      const tryBrowserSpeech = () => {
-        if (!retried) {
-          retried = true;
-          const retryAudio = new Audio(url + (url.includes("?") ? "&" : "?") + "_r=" + Date.now());
-          retryAudio.preload = "auto";
-          currentAudio = retryAudio;
-          retryAudio.onended = done;
-          retryAudio.onerror = () => {
-            try {
-              if (window.speechSynthesis && fallbackText) {
-                const utter = new SpeechSynthesisUtterance(fallbackText);
-                utter.lang = "am-ET";
-                utter.onend = done;
-                utter.onerror = () => { playChime(); done(); };
-                speechSynthesis.speak(utter);
-                return;
-              }
-            } catch (_) {}
+      // Use browser Web Speech API directly to avoid Render /api/tts 502 errors
+      try {
+        if (window.speechSynthesis && fallbackText) {
+          const voices = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
+          const utter = new SpeechSynthesisUtterance(fallbackText);
+          const amVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith("am"));
+          const enVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith("en"));
+          if (amVoice) {
+            utter.voice = amVoice;
+            utter.lang = amVoice.lang;
+          } else if (enVoice) {
+            utter.voice = enVoice;
+            utter.lang = enVoice.lang;
+          } else {
+            utter.lang = "en-US";
+          }
+          utter.rate = 0.95;
+          utter.onend = done;
+          utter.onerror = () => {
             playChime();
             done();
           };
-          retryAudio.play().catch(retryAudio.onerror);
+          speechSynthesis.speak(utter);
           return;
         }
-        playChime();
-        done();
-      };
+      } catch (_) {}
 
-      audio.onended = done;
-      audio.onerror = tryBrowserSpeech;
-      audio.play().catch(tryBrowserSpeech);
+      playChime();
+      done();
     }
 
     function toggleVoice() {
