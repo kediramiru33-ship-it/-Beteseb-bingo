@@ -1,5 +1,4 @@
-flask>=3.0.0
-gunicorn>=22.0.0
-pyTelegramBotAPI>=4.14.0
-requests>=2.31.0
-edge-tts>=6.1.9
+pyTelegramBotAPI==4.23.0
+Flask==3.0.3
+requests==2.32.3
+edge-tts==6.1.12
